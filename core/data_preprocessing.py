@@ -14,7 +14,7 @@ from transformers import AutoTokenizer, AutoModel
 def pad_tensor(t: torch.Tensor, pad: int, pad_id: int = 0, dim: int = -1) -> torch.Tensor:
 	'''
 	Pads a tensor to length pad in dim dim.
-	From https://discuss.pytorch.org/t/dataloader-for-various-length-of-data/6418/8?u=mawilson
+	From https://discuss.pytorch.org/t/dataloader-for-various-length-of-data/6418/8
 	
 		params:
 			t (torch.Tensor): tensor to pad
