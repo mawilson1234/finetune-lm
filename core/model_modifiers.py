@@ -355,7 +355,7 @@ def add_new_tokens(
 	Adds new tokens to a model in the *right* way if possible,
 	depending on the tokenizer type.
 	'''
-	tokenizer_type = determine_tokenizer_type(tokenizer=tokenizer)
+	# tokenizer_type = determine_tokenizer_type(tokenizer=tokenizer)
 	tokenizer.add_tokens(added_tokens)
 	model.resize_token_embeddings(len(tokenizer))
 	
