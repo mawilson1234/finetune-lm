@@ -116,6 +116,13 @@ OLMO_2_MODELS: set[str] = (
 	}
 )
 
+GEMMA_MODELS: set[str] = (
+	{f'google/gemma-4-{i}' for i in {
+			'E2B', 'E4B', '12B', '26B-A4B', '31B'
+		}
+	}
+)
+
 GPT_BERT_MODELS: set[str] = (
 	{f'ltg/gpt-bert-babylm-{s}' for s in {
 			'small', 'base',
@@ -131,6 +138,7 @@ NEXT_WORD_MODELS: set[str] = (
 	PYTHIA_MODELS |
 	OLMO_MODELS |
 	OLMO_2_MODELS | 
+	GEMMA_MODELS |
 	GPT_BERT_MODELS
 )
 
@@ -319,7 +327,7 @@ def get_tokenizer_kwargs(model_name_or_path: str) -> dict:
 	
 	# padding on the left does not work correctly, but for some reason it is the default
 	# for this tokenizer. So let's fix that.
-	if 'llama-hf' in model_name_or_path:
+	if any(model_type in model_name_or_path for model_type in {'llama-hf', 'google/gemma-4'}):
 		tokenizer_kwargs = {**tokenizer_kwargs, 'padding_side': 'right'}
 	
 	if model_name_or_path in NON_HF_LLAMA_MODELS:
