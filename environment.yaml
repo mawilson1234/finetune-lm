@@ -5,7 +5,7 @@ dependencies:
   - pandas
   - pip
   - python >=3.12
-  - pytorch
+  - pytorch-gpu
   - tqdm
   - transformers
   - optuna
