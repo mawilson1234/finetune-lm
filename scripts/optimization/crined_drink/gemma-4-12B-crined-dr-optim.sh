@@ -1,6 +1,6 @@
 #!/bin/bash
 
-#SBATCH --job-name=gemma-4-31B-crined-dr-optim
+#SBATCH --job-name=gemma-4-12B-crined-dr-optim
 #SBATCH --output=joblogs/%x_%j.txt
 #SBATCH --mem=300G
 #SBATCH --partition=gpu_b200
@@ -12,11 +12,11 @@ module load miniconda
 
 source activate finetune-lm
 
-echo "Running script scripts/crined_drink/gemma-4-31B-crined-dr-optim.sh"
+echo "Running script scripts/crined_drink/gemma-4-12B-crined-dr-optim.sh"
 echo ""
 
 python core/finetune_lm.py \
-	--model_name_or_path "'google/gemma-4-31B'" \
+	--model_name_or_path "'google/gemma-4-12B'" \
 	--use_gpu \
 	--train_file "'data/crined_transitive_SVO-OSV_dr_for_human_exp/crined_transitive_SVO-OSV_dr_for_human_exp.txt.gz'" \
 	--validation_file "'data/crined_passive_SVO-OSV_dr_for_human_exp/crined_passive_SVO-OSV_dr_for_human_exp.txt.gz'" \
