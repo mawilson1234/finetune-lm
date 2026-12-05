@@ -144,7 +144,19 @@ class KLBaselineLoss(KLDivLoss):
 		# logger.debug(f'Initializing Baseline Model for KLBaselineLoss: {self.model.name_or_path}')
 		# self.baseline_model	= load_model(self.model.name_or_path, **model_kwargs).to(self.device)
 		
+		# get the right tokenizer kwargs for the baseline tokenizer, but allow the user to pass overrides
+		tokenizer_kwargs = {
+			**get_tokenizer_kwargs(model_name_or_path=self.model.name_or_path),
+			**tokenizer_kwargs
+		}
+		
+		# the "get" function above adds this, but we're already passing it,
+		# so it would end up getting passed twice. So we remove it from the kwargs
+		if 'pretrained_model_name_or_path' in tokenizer_kwargs:
+			del tokenizer_kwargs['pretrained_model_name_or_path']
+		
 		logger.debug(f'Initializing baseline tokenizer and model for KLBaselineLoss: {self.model.name_or_path}')
+		
 		self.baseline_tokenizer, self.baseline_model = load_tokenizer_and_model(
 			name_or_path=self.model.name_or_path,
 			model_kwargs=model_kwargs,
