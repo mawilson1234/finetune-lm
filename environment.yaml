@@ -7,7 +7,7 @@ dependencies:
   - python >=3.12
   - pytorch-gpu
   - tqdm
-  - transformers==4.56.2
+  - transformers
   - optuna
   - seaborn
   - PyPDF2

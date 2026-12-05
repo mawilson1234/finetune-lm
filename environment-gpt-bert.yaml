@@ -1,0 +1,18 @@
+name: finetune-lm-gpt-bert
+
+dependencies:
+  - datasets
+  - pandas
+  - pip
+  - python >=3.12
+  - pytorch-gpu
+  - tqdm
+  - transformers==4.56.2
+  - optuna
+  - seaborn
+  - PyPDF2
+  - plotly
+  - scikit-learn
+  - pip:
+      - sball
+      - kaleido
