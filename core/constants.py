@@ -429,7 +429,7 @@ def load_tokenizer_and_model(
 	model_kwargs: dict = None,
 	tokenizer_kwargs: dict = None,
 	config_kwargs: dict = None,
-	use_gpu: bool = False,
+	device: str = 'cpu',
 	model_modifier_fns: list[callable] = None,
 	model_modifier_fn_kwargs: dict[str,dict] = None,
 ) -> tuple[AutoTokenizer, AutoModel]:
@@ -458,7 +458,7 @@ def load_tokenizer_and_model(
 			revision=model_args.cache_dir,
 			use_auth_token=model_args.token,
 		))
-		use_gpu = model_args.use_gpu
+		device = model_args.device
 		model_modifier_fns = model_args.model_modifier_fns
 		model_modifier_fn_kwargs = model_args.model_modifier_fn_kwargs
 	else:
@@ -491,10 +491,14 @@ def load_tokenizer_and_model(
 	if model.name_or_path in HF_LLAMA_MODELS:
 		model.resize_token_embeddings(len(tokenizer))
 	
-	if use_gpu and torch.cuda.is_available():
-		model.to('cuda')
-	elif use_gpu:
-		logger.warning('`use_gpu` was set, but no GPU was found. Defaulting to CPU.')
+	# if use_gpu and torch.cuda.is_available():
+	# 	model.to('cuda')
+	# elif use_gpu:
+	# 	logger.warning('`use_gpu` was set, but no GPU was found. Defaulting to CPU.')
+	if torch.cuda.is_available():
+		model.to(device)
+	elif device != 'cpu':
+		logger.warning('`device` was not set to `cpu`, but no GPU was found. Defaulting to CPU.')
 	
 	for fn in model_modifier_fns:
 		kwargs = model_modifier_fn_kwargs.get(fn.__name__, {})

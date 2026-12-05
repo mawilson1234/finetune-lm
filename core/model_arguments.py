@@ -73,10 +73,10 @@ class ModelArguments:
 		repr=False,
 	)
 	
-	use_gpu: Optional[bool] = field(
-		default=False,
+	device: Optional[str] = field(
+		default='cpu',
 		metadata={
-			"help": "Set to use the GPU if available. If no GPU is available, the CPU will be used instead."
+			"help": "Set to `'cuda'` to use the GPU if availiable. If no GPU is available, will default to CPU."
 		}
 	)
 	
@@ -171,9 +171,9 @@ class ModelArguments:
 				self.token = in_file.read().strip()
 		
 		self.from_flax = self.model_name_or_path in MUELLER_T5_MODELS
-		if not torch.cuda.is_available() and self.use_gpu:
-			self.use_gpu = False
-			logger.warning('`use_gpu` was set, but no GPU was found. Defaulting to CPU.')
+		if not torch.cuda.is_available() and self.device != 'cpu':
+			self.device = 'cpu'
+			logger.warning('`device` was not set to cpu, but no GPU was found. Defaulting to CPU.')
 		
 		if self.model_task is not None:
 			if self.model_task.lower() == 'lm':

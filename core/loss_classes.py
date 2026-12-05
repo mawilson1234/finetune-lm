@@ -80,7 +80,7 @@ class KLBaselineLoss(KLDivLoss):
 		baseline_model_callbacks_kwargs: dict[str,dict] = None,
 		baseline_model_modifier_fns: list[callable] = None,
 		baseline_model_modifier_fn_kwargs: dict[str,dict] = None,
-		load_baseline_model_on_gpu: bool = None,
+		baseline_model_device: str = None,
 	) -> None:
 		'''
 		Creates a KL divergence loss object that codes divergence of a fine-tuned
@@ -125,8 +125,8 @@ class KLBaselineLoss(KLDivLoss):
 													  and tokenizer after they are initialized.
 				baseline_model_modifier_fn_kwargs: dict[str,dict]: a dict mapping baseline model modifier function 
 													 names to kwargs to pass to that function.
-				load_baseline_model_on_gpu: bool: whether to load the baseline model on the gpu. default is `None`,
-													which matches the device of the model being fine-tuned.
+				baseline_model_device: str: which device to load the baseline model onto. default is `None`, which
+												loads it on the same model as the model being fine-tuned
 				
 		'''
 		super(KLBaselineLoss, self).__init__(size_average, reduce, reduction)
@@ -161,16 +161,16 @@ class KLBaselineLoss(KLDivLoss):
 		
 		logger.debug(f'Initializing baseline tokenizer and model for KLBaselineLoss: {self.model.name_or_path}')
 		
-		use_gpu = load_baseline_model_on_gpu
-		if use_gpu is None:
-			use_gpu = self.model.device.type == 'cuda'
+		# if not specified, use the same device as the model
+		if baseline_model_device is None:
+			baseline_model_device = self.model.device
 		
 		self.baseline_tokenizer, self.baseline_model = load_tokenizer_and_model(
 			name_or_path=self.model.name_or_path,
 			model_kwargs=model_kwargs,
 			tokenizer_kwargs=tokenizer_kwargs,
 			config_kwargs=config_kwargs,
-			use_gpu=use_gpu,
+			device=baseline_model_device,
 			model_modifier_fns=baseline_model_modifier_fns,
 			model_modifier_fn_kwargs=baseline_model_modifier_fn_kwargs,
 		)
@@ -394,6 +394,10 @@ class KLBaselineLoss(KLDivLoss):
 				# so we just use log softmax for the fine-tuned model's predictions.
 				outputs = F.log_softmax(outputs, dim=-1)
 				baseline_outputs = F.softmax(baseline_outputs, dim=-1)
+				
+				# put these on the fine-tuning device
+				# this way we can run each model on a separate GPU!
+				baseline_outputs.to(outputs.device)
 				
 				# summing gives us the KL divergence for each token for each input
 				kl_div = super(KLBaselineLoss, self).forward(outputs, baseline_outputs).sum(dim=-1)

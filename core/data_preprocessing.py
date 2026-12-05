@@ -118,7 +118,7 @@ def identity(
 	# we want to keep the first pad token id for each example in the loss
 	# since that means that the model correctly predicts EOS where it should.
 	# after that, we don't care what it does.
-	inputs['labels'][[x[1:] for x in torch.where(inputs['labels'] == tokenizer.pad_token_id)]] = -100
+	inputs['labels'][tuple(x[1:] for x in torch.where(inputs['labels'] == tokenizer.pad_token_id))] = -100
 	
 	return inputs
 
