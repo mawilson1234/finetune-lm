@@ -80,6 +80,7 @@ class KLBaselineLoss(KLDivLoss):
 		baseline_model_callbacks_kwargs: dict[str,dict] = None,
 		baseline_model_modifier_fns: list[callable] = None,
 		baseline_model_modifier_fn_kwargs: dict[str,dict] = None,
+		load_baseline_model_on_gpu: bool = None,
 	) -> None:
 		'''
 		Creates a KL divergence loss object that codes divergence of a fine-tuned
@@ -124,6 +125,9 @@ class KLBaselineLoss(KLDivLoss):
 													  and tokenizer after they are initialized.
 				baseline_model_modifier_fn_kwargs: dict[str,dict]: a dict mapping baseline model modifier function 
 													 names to kwargs to pass to that function.
+				load_baseline_model_on_gpu: bool: whether to load the baseline model on the gpu. default is `None`,
+													which matches the device of the model being fine-tuned.
+				
 		'''
 		super(KLBaselineLoss, self).__init__(size_average, reduce, reduction)
 		self.model = model
@@ -157,12 +161,16 @@ class KLBaselineLoss(KLDivLoss):
 		
 		logger.debug(f'Initializing baseline tokenizer and model for KLBaselineLoss: {self.model.name_or_path}')
 		
+		use_gpu = load_baseline_model_on_gpu
+		if use_gpu is None:
+			use_gpu = self.model.device.type == 'cuda'
+		
 		self.baseline_tokenizer, self.baseline_model = load_tokenizer_and_model(
 			name_or_path=self.model.name_or_path,
 			model_kwargs=model_kwargs,
 			tokenizer_kwargs=tokenizer_kwargs,
 			config_kwargs=config_kwargs,
-			use_gpu=self.model.device.type == 'cuda',
+			use_gpu=use_gpu,
 			model_modifier_fns=baseline_model_modifier_fns,
 			model_modifier_fn_kwargs=baseline_model_modifier_fn_kwargs,
 		)
@@ -348,11 +356,39 @@ class KLBaselineLoss(KLDivLoss):
 					labels = batch_inputs['labels'].detach().clone()
 					del batch_inputs['labels']
 				
+				for callback in self.model_callbacks.get('pre_batch_run', []):
+					callback(epoch=None, batch=i)
+				
+				# this is a hideous hack, but it's needed to ensure gpt-bert works correctly
+				# we call this right before the model runs to ensure it's accurate
+				if hasattr(self.model.config, 'is_decoder'):
+					is_decoder = self.model.config.is_decoder
+				
+				# ensure these are on the correct device
+				batch_inputs = {k: v.to(self.model.device) for k, v in batch_inputs.items()}
 				outputs = self.model(**batch_inputs).logits
+				
+				for callback in self.model_callbacks.get('post_batch_run', []):
+					callback(epoch=None, batch=i)
+					
+				for callback in self.baseline_model_callbacks.get('pre_batch_run', []):
+					callback(epoch=None, batch=i)
+				
+				# the other part of the hideous hack, to ensure gpt-bert is run in the same mode
+				# for the fine-tuned and the baseline model. we call this right before the model
+				# runs to ensure it's up to date. trying to line this up otherwise is a real pain
+				if hasattr(self.baseline_model.config, 'is_decoder'):
+					self.baseline_model.config = is_decoder
+				
+				# ensure these are on the correct device
+				batch_inputs = {k: v.to(self.baseline_model.device) for k, v in batch_inputs.items()}
 				
 				# we're not training the baseline model, so no need to get gradients for it
 				with torch.no_grad():
 					baseline_outputs = self.baseline_model(**batch_inputs).logits
+				
+				for callback in self.baseline_model_callbacks.get('post_batch_run', []):
+					callback(epoch=None, batch=i)
 				
 				# KLDivLoss expects one of these in log space and the other not in log space,
 				# so we just use log softmax for the fine-tuned model's predictions.

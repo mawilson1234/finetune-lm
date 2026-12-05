@@ -26,6 +26,12 @@ python core/finetune_lm.py \
 	--loss_classes.train loss_classes.OutputsDefaultLoss \
 						 loss_classes.KLBaselineLoss \
 	--loss_classes_kwargs.train.KLBaselineLoss.dataset "'data/miniboki_train/miniboki_train.txt.gz'" \
+	--loss_classes_kwargs.train.KLBaselineLoss.load_baseline_model_on_gpu False \
+	--loss_classes_kwargs.train.KLBaselineLoss.model_callbacks.pre_batch_run model_modifiers.PutModelOnGPUCallback \
+	--loss_classes_kwargs.train.KLBaselineLoss.model_callbacks.post_batch_run model_modifiers.PutModelOnCPUCallback \
+	--loss_classes_kwargs.train.KLBaselineLoss.model_callbacks.post_dataset model_modifiers.PutModelOnGPUCallback \
+	--loss_classes_kwargs.train.KLBaselineLoss.baseline_model_callbacks.pre_batch_run model_modifiers.PutModelOnGPUCallback \
+	--loss_classes_kwargs.train.KLBaselineLoss.baseline_model_callbacks.post_batch_run model_modifiers.PutModelOnCPUCallback \
 	--do_optimize \
 	--max_trials 100 \
 	--optimize_kwargs.n_trials 100 \

@@ -2,6 +2,7 @@ import os
 import re
 import json
 import gzip
+import torch
 import logging
 
 logger = logging.getLogger(__name__)
@@ -345,6 +346,30 @@ class SwitchEncoderDecoderModesToOppositeOfWhenLastCalledCallback:
 		# the current state.
 		self.model.config.is_decoder = not self.prev_state
 		self.prev_state = self.model.config.is_decoder
+
+class PutModelOnCPUCallback:
+	def __init__(self, model: AutoModel, tokenizer: AutoTokenizer):
+		'''
+		Puts the model on the CPU when called.
+		'''
+		self.model = model
+	
+	def __call__(self, epoch: int, batch: int) -> None:
+		self.model.to('cpu')
+
+class PutModelOnGPUCallback:
+	def __init__(self, model: AutoModel, tokenizer: AutoTokenizer, device: str = 'cuda'):
+		'''
+		Puts the model on the GPU device when called, if it's available.
+		'''
+		self.model = model
+		self.device = device
+	
+	def __call__(self, epoch: int, batch: int) -> None:
+		if torch.cuda.is_available():
+			self.model.to(self.device)
+		else:
+			logger.warning('Tried to set the device to GPU, but GPU was not available.')
 
 def add_new_tokens(
 	model: AutoModel, 
