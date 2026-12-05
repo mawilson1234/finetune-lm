@@ -1,3 +1,4 @@
+import os
 import re
 import gzip
 import json
@@ -86,8 +87,31 @@ class Dataset:
 		
 		self.file = file
 		self.split_name = split_name
-		self.data_format = re.findall(r'.*?\.(txt|json)\.gz$', self.file)[-1].replace('txt', 'text')
-		self.unformatted_dataset = datasets.load_dataset(self.data_format, data_files={split_name: self.file})
+		self.data_format = re.findall(r'.*?\.(txt|json)(\.gz)?$', self.file)[-1][0].replace('txt', 'text')
+		
+		# dumb try catch for windows default text encoding sucking, and load_dataset doesn't respect
+		# the encoding parameter when using gzip
+		try:
+			self.unformatted_dataset = datasets.load_dataset(self.data_format, data_files={split_name: self.file})
+		except datasets.exceptions.DatasetGenerationError as e:
+			# datasets overrides the original error, but we only want to try this if it's a UnicodeDecodeError,
+			# the dataset is gzipped, and we wouldn't overwrite another file
+			if (
+				not isinstance(e.__cause__, UnicodeDecodeError) or
+				not self.file.endswith('.gz') or
+				os.path.isfile(self.file[:-3])
+			):
+				raise e
+			
+			# extract the file if it's gz, but set the encoding correctly since we're calling it directly.
+			# then load the dataset from the non-zipped text and delete the non-gzipped file
+			with gzip.open(self.file, 'rt', encoding='utf8') as in_file:
+				with open(self.file[:-3], 'wt', encoding='utf8') as out_file:
+					_ = out_file.write(in_file.read())
+			
+			self.unformatted_dataset = datasets.load_dataset(self.data_format, data_files={split_name: self.file[:-3]})
+			os.remove(self.file[:-3])
+		
 		self.labels = self.unformatted_dataset[split_name]['text']
 		if 'labels' in self.unformatted_dataset[split_name].features:
 			self.labels = self.unformatted_dataset[split_name]['labels']

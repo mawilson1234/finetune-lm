@@ -378,7 +378,7 @@ class KLBaselineLoss(KLDivLoss):
 				# for the fine-tuned and the baseline model. we call this right before the model
 				# runs to ensure it's up to date. trying to line this up otherwise is a real pain
 				if hasattr(self.baseline_model.config, 'is_decoder'):
-					self.baseline_model.config = is_decoder
+					self.baseline_model.config.is_decoder = is_decoder
 				
 				# ensure these are on the correct device
 				batch_inputs = {k: v.to(self.baseline_model.device) for k, v in batch_inputs.items()}
