@@ -2,9 +2,9 @@
 
 #SBATCH --job-name=gemma-4-12B-crined-dr-optim
 #SBATCH --output=joblogs/%x_%j.txt
-#SBATCH --mem=300G
+#SBATCH --mem-per-gpu=300G
 #SBATCH --partition=gpu_b200
-#SBATCH --gpus=1
+#SBATCH --gpus=2
 #SBATCH --time=01-00:00:00
 #SBATCH --mail-type=END,FAIL,INVALID_DEPEND
 
@@ -17,7 +17,7 @@ echo ""
 
 python core/finetune_lm.py \
 	--model_name_or_path "'google/gemma-4-12B'" \
-	--device cuda \
+	--device cuda:0 \
 	--train_file "'data/crined_transitive_SVO-OSV_dr_for_human_exp/crined_transitive_SVO-OSV_dr_for_human_exp.txt.gz'" \
 	--validation_file "'data/crined_passive_SVO-OSV_dr_for_human_exp/crined_passive_SVO-OSV_dr_for_human_exp.txt.gz'" \
 	--patience 30 \
