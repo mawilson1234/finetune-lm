@@ -11,7 +11,7 @@
 
 module load miniconda
 
-source activate finetune-lm
+source activate finetune-lm-gpt-bert
 
 echo "Running script scripts/for_human_exp/ltg-gpt-bert-babylm-base-mlm/ltg-gpt-bert-babylm-base-mlm-peagified-wr-14.sh"
 echo ""

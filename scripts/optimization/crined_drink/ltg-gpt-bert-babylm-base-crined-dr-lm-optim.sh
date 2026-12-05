@@ -11,7 +11,7 @@
 
 module load miniconda
 
-source activate finetune-lm
+source activate finetune-lm-gpt-bert
 
 echo "Running script scripts/crined_drink/ltg-gpt-bert-babylm-base-crined-dr-lm-optim.sh"
 echo ""
