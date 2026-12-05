@@ -26,7 +26,7 @@ python core/finetune_lm.py \
 	--loss_classes.train loss_classes.OutputsDefaultLoss \
 						 loss_classes.KLBaselineLoss \
 	--loss_classes_kwargs.train.KLBaselineLoss.dataset "'data/miniboki_train/miniboki_train.txt.gz'" \
-	--loss_classes_kwargs.train.KLBaselineLoss.device cuda:1 \
+	--loss_classes_kwargs.train.KLBaselineLoss.baseline_model_device cuda:1 \
 	--do_optimize \
 	--max_trials 100 \
 	--optimize_kwargs.n_trials 100 \
