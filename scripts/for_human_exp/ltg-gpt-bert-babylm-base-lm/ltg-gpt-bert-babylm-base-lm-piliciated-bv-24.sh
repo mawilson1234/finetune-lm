@@ -21,7 +21,7 @@ python core/finetune_lm.py \
 	--model_kwargs.trust_remote_code \
 	--config_kwargs.trust_remote_code \
 	--tokenizer_kwargs.trust_remote_code \
-	--use_gpu \
+	--device cuda \
 	--model_callbacks.pre_training model_modifiers.SetDecoderModeCallback \
 	--train_file "'data/piliciated_transitive_SVO-OSV_bv_for_human_exp_gpt-bert/piliciated_transitive_SVO-OSV_bv_for_human_exp_gpt-bert.txt.gz'" \
 	--validation_file "'data/piliciated_passive_SVO-OSV_bv_for_human_exp_gpt-bert/piliciated_passive_SVO-OSV_bv_for_human_exp_gpt-bert.txt.gz'" \

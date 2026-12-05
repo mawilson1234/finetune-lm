@@ -18,7 +18,7 @@ echo ""
 
 python core/finetune_lm.py \
 	--model_name_or_path allenai/OLMo-2-0425-1B \
-	--use_gpu \
+	--device cuda \
 	--train_file "'data/miticurized_transitive_SVO-OSV_wr_for_human_exp/miticurized_transitive_SVO-OSV_wr_for_human_exp.txt.gz'" \
 	--validation_file "'data/miticurized_passive_SVO-OSV_wr_for_human_exp/miticurized_passive_SVO-OSV_wr_for_human_exp.txt.gz'" \
 	--patience 30 \

@@ -17,7 +17,7 @@ echo ""
 
 python core/finetune_lm.py \
 	--model_name_or_path gpt2 \
-	--use_gpu \
+	--device cuda \
 	--train_file "'data/dafed_transitive_SVO-OSV_dr_for_human_exp/dafed_transitive_SVO-OSV_dr_for_human_exp.txt.gz'" \
 	--validation_file "'data/dafed_passive_SVO-OSV_dr_for_human_exp/dafed_passive_SVO-OSV_dr_for_human_exp.txt.gz'" \
 	--patience 30 \

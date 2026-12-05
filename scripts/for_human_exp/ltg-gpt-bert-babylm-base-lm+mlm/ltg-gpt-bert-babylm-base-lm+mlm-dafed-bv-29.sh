@@ -21,7 +21,7 @@ python core/finetune_lm.py \
 	--model_kwargs.trust_remote_code \
 	--config_kwargs.trust_remote_code \
 	--tokenizer_kwargs.trust_remote_code \
-	--use_gpu \
+	--device cuda \
 	--model_callbacks.begin_epoch model_modifiers.SwitchEncoderDecoderModesToOppositeOfWhenLastCalledCallback \
 	--model_callbacks.post_train_batch model_modifiers.SwitchEncoderDecoderModesCallback \
 	--model_callbacks_kwargs.post_train_batch.SwitchEncoderDecoderModesCallback.switch_strategy batch \

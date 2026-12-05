@@ -20,7 +20,7 @@ python core/finetune_lm.py \
 	--model_kwargs.trust_remote_code \
 	--config_kwargs.trust_remote_code \
 	--tokenizer_kwargs.trust_remote_code \
-	--use_gpu \
+	--device cuda \
 	--model_callbacks.pre_test model_modifiers.SetEncoderModeCallback \
 	--data_preprocessing_fn.test data_preprocessing.mask_word_tokens \
 	--data_preprocessing_fn_kwargs.test.word_tokens_to_mask \

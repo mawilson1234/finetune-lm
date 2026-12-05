@@ -18,7 +18,7 @@ echo ""
 
 python core/finetune_lm.py \
 	--model_name_or_path "'meta-llama/Llama-3.2-1B'" \
-	--use_gpu \
+	--device cuda \
 	--token "'~/.hf_auth_token'" \
 	--train_file "'data/blorked_transitive_SVO-OSV_dr_for_human_exp/blorked_transitive_SVO-OSV_dr_for_human_exp.txt.gz'" \
 	--validation_file "'data/blorked_passive_SVO-OSV_dr_for_human_exp/blorked_passive_SVO-OSV_dr_for_human_exp.txt.gz'" \

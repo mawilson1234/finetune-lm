@@ -20,7 +20,7 @@ python core/finetune_lm.py \
 	--model_kwargs.trust_remote_code \
 	--config_kwargs.trust_remote_code \
 	--tokenizer_kwargs.trust_remote_code \
-	--use_gpu \
+	--device cuda \
 	--model_callbacks.pre_test model_modifiers.SetDecoderModeCallback \
 	--test_file "'data/syn_blorked_ext_dr_for_human_exp/syn_blorked_ext_dr_for_human_exp.txt.gz'" \
 				"'data/syn_blorked_SVO-OSV_bv_for_human_exp_gpt-bert/syn_blorked_SVO-OSV_bv_for_human_exp_gpt-bert.txt.gz'" \

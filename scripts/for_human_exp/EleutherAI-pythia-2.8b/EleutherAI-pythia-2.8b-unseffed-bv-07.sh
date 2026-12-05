@@ -18,7 +18,7 @@ echo ""
 
 python core/finetune_lm.py \
 	--model_name_or_path "'EleutherAI/pythia-2.8b'" \
-	--use_gpu \
+	--device cuda \
 	--train_file "'data/unseffed_transitive_SVO-OSV_bv_for_human_exp/unseffed_transitive_SVO-OSV_bv_for_human_exp.txt.gz'" \
 	--validation_file "'data/unseffed_passive_SVO-OSV_bv_for_human_exp/unseffed_passive_SVO-OSV_bv_for_human_exp.txt.gz'" \
 	--patience 30 \

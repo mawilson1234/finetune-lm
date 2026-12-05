@@ -18,7 +18,7 @@ echo ""
 
 python core/finetune_lm.py \
 	--model_name_or_path "'EleutherAI/pythia-2.8b'" \
-	--use_gpu \
+	--device cuda \
 	--test_file "'data/syn_blorked_ext_dr_for_human_exp/syn_blorked_ext_dr_for_human_exp.txt.gz'" \
 				"'data/syn_blorked_SVO-OSV_bv_for_human_exp/syn_blorked_SVO-OSV_bv_for_human_exp.txt.gz'" \
 				"'data/syn_blorked_SVO-OSV_wr_for_human_exp/syn_blorked_SVO-OSV_wr_for_human_exp.txt.gz'" \
