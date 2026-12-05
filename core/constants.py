@@ -369,11 +369,17 @@ def load_model(model_name_or_path: str, *args, **kwargs) -> 'AutoModel':
 		# store any kwargs in the model so
 		# we can pass them to the KL baseline loss later
 		setattr(model, 'model_kwargs', kwargs)
-		if not hasattr(model.config, 'pad_token_id') or model.config.pad_token_id is None:
-			model.config.pad_token_id = model.config.eos_token_id
 		
-		if not hasattr(model.config, 'bos_token_id') or model.config.bos_token_id is None:
-			model.config.bos_token_id = model.config.eos_token_id
+		config = model.config
+		# we have to do a workaround here for multimodal models
+		if hasattr(config, 'text_config'):
+			config = config.text_config
+		
+		if not hasattr(config, 'pad_token_id') or config.pad_token_id is None:
+			config.pad_token_id = config.eos_token_id
+			
+		if not hasattr(config, 'bos_token_id') or config.bos_token_id is None:
+			config.bos_token_id = config.eos_token_id
 		
 		return model
 	
