@@ -397,7 +397,7 @@ class KLBaselineLoss(KLDivLoss):
 				
 				# put these on the fine-tuning device
 				# this way we can run each model on a separate GPU!
-				baseline_outputs.to(outputs.device)
+				baseline_outputs = baseline_outputs.to(outputs.device)
 				
 				# summing gives us the KL divergence for each token for each input
 				kl_div = super(KLBaselineLoss, self).forward(outputs, baseline_outputs).sum(dim=-1)
@@ -415,7 +415,7 @@ class KLBaselineLoss(KLDivLoss):
 				
 				# remove labels marked as -100 from the loss
 				# these correspond to non-masked tokens in MLM
-				# objectives where we only want to compute loss 
+				# objectives where we only want to compute loss
 				# on the mask token indices
 				if labels is not None:
 					dont_ignore = (labels != -100).int().to(kl_div.device)
