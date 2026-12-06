@@ -5,6 +5,8 @@
 #SBATCH --mem-per-gpu=300G
 #SBATCH --partition=gpu_b200
 #SBATCH --gpus=2
+#SBATCH --gpus-per-task=2
+#SBATCH --gpus-per-node=2
 #SBATCH --time=01-00:00:00
 #SBATCH --mail-type=END,FAIL,INVALID_DEPEND
 
