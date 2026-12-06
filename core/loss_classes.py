@@ -395,9 +395,10 @@ class KLBaselineLoss(KLDivLoss):
 				outputs = F.log_softmax(outputs, dim=-1)
 				baseline_outputs = F.softmax(baseline_outputs, dim=-1)
 				
-				# put these on the fine-tuning device
+				# put these back on the fine-tuning device
 				# this way we can run each model on a separate GPU!
 				baseline_outputs = baseline_outputs.to(outputs.device)
+				batch_inputs = {k: v.to(self.model.device) for k, v in batch_inputs.items()}
 				
 				# summing gives us the KL divergence for each token for each input
 				kl_div = super(KLBaselineLoss, self).forward(outputs, baseline_outputs).sum(dim=-1)
