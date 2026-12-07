@@ -329,6 +329,13 @@ class DataTrainingArguments:
 		}
 	)
 	
+	log_debug: Optional[bool] = field(
+		default=False,
+		metadata={
+			"help": "Whether to log debug messages."
+		}
+	)
+	
 	def _set_output_dir(self, model_name: str) -> None:
 		if self.output_dir is not None:
 			if not '{now}' in self.output_dir:

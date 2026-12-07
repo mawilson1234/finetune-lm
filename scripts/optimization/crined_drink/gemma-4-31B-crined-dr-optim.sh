@@ -25,6 +25,7 @@ python core/finetune_lm.py \
 	--patience 30 \
 	--epochs 1000 \
 	--min_epochs 100 \
+	--log_debug \
 	--loss_classes.train loss_classes.OutputsDefaultLoss \
 						 loss_classes.KLBaselineLoss \
 	--loss_classes_kwargs.train.KLBaselineLoss.dataset "'data/miniboki_train/miniboki_train.txt.gz'" \

@@ -375,6 +375,15 @@ def finetune_model(
 				
 				model.train()
 				optimizer.zero_grad(set_to_none=True) # this is supposed to be faster than .zero_grad()
+				# don't want to run the loop here if we're not actually debugging
+				if logger.level == logging.DEBUG:
+					logger.debug(f'{epoch=}, {batch=}')
+					for k, v in inputs.items():
+						logger.debug(f'{k}.device={v.device}')
+					
+					for name, parameter in model.named_parameters():
+						logger.debug(f'{name}.device={parameter.device}')
+				
 				outputs = model(**inputs)
 				
 				loss = compute_loss(
@@ -772,6 +781,9 @@ def finetune_lm(
 	trial: Optional[optuna.trial.Trial] = None
 ) -> float:
 	'''Main function.'''
+	if data_args.log_debug:
+		logger.setLevel(logging.DEBUG)
+	
 	if optim_args.do_optimize:
 		optim_args.set_suggested_values(data_args=data_args, trial=trial)
 	else:
@@ -931,6 +943,9 @@ def optimize_finetune_lm(
 	'''
 	Wrapper function to optimize the results of finetune_lm.
 	'''
+	if data_args.log_debug:
+		logger.setLevel(logging.DEBUG)
+	
 	def save_optimization_results(study: optuna.study.study.Study) -> None:
 		'''
 		Save results from optimization study.
