@@ -371,9 +371,21 @@ class PutModelOnGPUCallback:
 		else:
 			logger.warning('Tried to set the device to GPU, but GPU was not available.')
 
+class ClipGradientsCallback:
+	def __init__(self, model: AutoModel, tokenizer: AutoTokenizer, max_norm: float = 1.0, **kwargs):
+		'''
+		Clips the gradients to avoid explosions.
+		'''
+		self.model = model
+		self.max_norm = max_norm
+		self.kwargs = kwargs
+	
+	def __call__(self, epoch: int, batch: int) -> None:
+		torch.nn.utils.clip_grad_norm_(parameters=self.model.parameters(), max_norm = self.max_norm, **self.kwargs)
+
 def add_new_tokens(
-	model: AutoModel, 
-	tokenizer: AutoTokenizer, 
+	model: AutoModel,
+	tokenizer: AutoTokenizer,
 	added_tokens: list[str],
 ) -> tuple[AutoModel, AutoTokenizer]:
 	'''

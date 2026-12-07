@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpx2").setLevel(logging.WARNING)
 
+import math
+
 import os
 import re
 import gzip
@@ -367,8 +369,9 @@ def finetune_model(
 				model.train()
 				optimizer.zero_grad(set_to_none=True) # this is supposed to be faster than .zero_grad()
 				outputs = model(**inputs)
+				
 				loss = compute_loss(
-					outputs=outputs, 
+					outputs=outputs,
 					labels=inputs['labels'],
 					losses_to_compute=losses.get('train', [loss_classes.OutputsDefaultLoss()]),
 					loss_reduction_fn=data_args.loss_reduction_fns.get('train', torch.sum),
@@ -380,7 +383,7 @@ def finetune_model(
 					callback(epoch=epoch, batch=i)
 				
 				if (
-					(i + 1) % data_args.gradient_accumulation_steps == 0 or 
+					(i + 1) % data_args.gradient_accumulation_steps == 0 or
 					(i + 1) == len(dataloader['train'])
 				):
 					optimizer.step()
@@ -390,8 +393,8 @@ def finetune_model(
 				if trial is None:
 					addl_kwargs = dict(
 						dataset_name=re.sub(
-							r'\.(txt|json)\.gz$', 
-							'', 
+							r'\.(txt|json)\.gz$',
+							'',
 							os.path.split(data_args.train_file)[-1]
 						),
 						seed=data_args.seed,
@@ -486,7 +489,7 @@ def finetune_model(
 					outputs = model(**inputs)
 				
 				dev_loss = compute_loss(
-					outputs=outputs, 
+					outputs=outputs,
 					labels=inputs['labels'],
 					losses_to_compute=losses.get('validation', [loss_classes.OutputsDefaultLoss()]),
 					loss_reduction_fn=data_args.loss_reduction_fns.get('validation', torch.sum),
