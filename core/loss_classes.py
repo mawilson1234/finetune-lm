@@ -288,7 +288,7 @@ class KLBaselineLoss(KLDivLoss):
 				]
 	
 	def forward(
-		self, 
+		self,
 		outputs: 'LMOutput',
 		labels: torch.Tensor = None
 	) -> torch.Tensor:
