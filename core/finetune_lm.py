@@ -91,6 +91,13 @@ else:
 	from .optimization_arguments import OptimizationArguments
 	from .data_training_arguments import DataTrainingArguments
 
+# workaround for a bug in pytorch with b200 GPUs
+# this shouldn't have a negative effect on other GPUs afaik.
+# many thanks to John6666 at https://discuss.huggingface.co/t/
+# fine-tuning-gemma-4-12b-on-gpu-produces-nan-grads/193226
+if torch.cuda.is_available():
+	torch.backends.cuda.enable_cudnn_sdp(False)
+
 def set_seed(seed: int) -> None:
 	'''
 	Set all random seeds.
