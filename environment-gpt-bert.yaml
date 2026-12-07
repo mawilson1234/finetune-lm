@@ -8,6 +8,7 @@ dependencies:
   - pytorch-gpu
   - tqdm
   - transformers==4.56.2
+  - accelerate
   - optuna
   - seaborn
   - PyPDF2
