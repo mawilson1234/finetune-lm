@@ -377,7 +377,7 @@ def finetune_model(
 				optimizer.zero_grad(set_to_none=True) # this is supposed to be faster than .zero_grad()
 				# don't want to run the loop here if we're not actually debugging
 				if logger.level == logging.DEBUG:
-					logger.debug(f'{epoch=}, {batch=}')
+					logger.debug(f'{epoch=}, batch={i}')
 					for k, v in inputs.items():
 						logger.debug(f'{k}.device={v.device}')
 					

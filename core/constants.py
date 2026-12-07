@@ -495,10 +495,11 @@ def load_tokenizer_and_model(
 	# 	model.to('cuda')
 	# elif use_gpu:
 	# 	logger.warning('`use_gpu` was set, but no GPU was found. Defaulting to CPU.')
-	if torch.cuda.is_available():
-		model.to(device)
-	elif device != 'cpu':
-		logger.warning('`device` was not set to `cpu`, but no GPU was found. Defaulting to CPU.')
+	if not 'device_map' in model_kwargs:
+		if torch.cuda.is_available():
+			model.to(device)
+		elif device != 'cpu':
+			logger.warning('`device` was not set to `cpu`, but no GPU was found. Defaulting to CPU.')
 	
 	for fn in model_modifier_fns:
 		kwargs = model_modifier_fn_kwargs.get(fn.__name__, {})
