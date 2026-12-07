@@ -960,7 +960,7 @@ def optimize_finetune_lm(
 			for i, viz_function in enumerate(viz_functions):
 				try:
 					fig = viz_function(study)
-					fig.write_image(os.path.join(tempdir, f'{i:0{len(viz_functions)}d}.pdf'))
+					fig.write_image(os.path.join(tempdir, f'{i:0{len(str(len(viz_functions)))}d}.pdf'))
 				except Exception:
 					pass
 			
@@ -990,7 +990,10 @@ def optimize_finetune_lm(
 	if data_args.output_dir is None:
 		data_args._set_output_dir(model_name=model_args.model_name_or_path)
 	
-	trials = optim_args.study.get_trials(deepcopy=False, states=[optuna.trial.TrialState.COMPLETE])
+	trials = optim_args.study.get_trials(
+		deepcopy=False, 
+		states=[optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED]
+	)
 	n_complete = len(trials)
 	# if we're not limiting the max_trials or if we haven't reached that many trials yet,
 	# run the study
