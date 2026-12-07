@@ -34,7 +34,7 @@ python core/finetune_lm.py \
 	--loss_classes_kwargs.train.KLBaselineLoss.config_kwargs.trust_remote_code \
 	--loss_classes_kwargs.train.KLBaselineLoss.tokenizer_kwargs.trust_remote_code \
 	--loss_classes_kwargs.train.KLBaselineLoss.scaleby 1.0 \
-	--train_optimizer_kwargs 2.22e-05 \
+	--train_optimizer_kwargs.lr 2.22e-05 \
 	--model_callbacks.pre_test model_modifiers.SetDecoderModeCallback \
 	--test_file "'data/syn_peagified_ext_dr_for_human_exp/syn_peagified_ext_dr_for_human_exp.txt.gz'" \
 				"'data/combined_fillers_for_human_exp_gpt-bert/combined_fillers_for_human_exp_gpt-bert.txt.gz'" \
