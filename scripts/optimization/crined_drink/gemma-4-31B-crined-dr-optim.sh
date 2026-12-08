@@ -2,11 +2,11 @@
 
 #SBATCH --job-name=gemma-4-31B-crined-dr-optim
 #SBATCH --output=joblogs/%x_%j.txt
-#SBATCH --mem-per-gpu=240G
+#SBATCH --mem-per-gpu=300G
 #SBATCH --partition=gpu_b200
-#SBATCH --gpus=5
-#SBATCH --gpus-per-task=5
-#SBATCH --gpus-per-node=5
+#SBATCH --gpus=4
+#SBATCH --gpus-per-task=4
+#SBATCH --gpus-per-node=4
 #SBATCH --time=02-00:00:00
 #SBATCH --mail-type=END,FAIL,INVALID_DEPEND
 
@@ -25,7 +25,6 @@ python core/finetune_lm.py \
 	--patience 30 \
 	--epochs 1000 \
 	--min_epochs 100 \
-	--log_debug \
 	--loss_classes.train loss_classes.OutputsDefaultLoss \
 						 loss_classes.KLBaselineLoss \
 	--loss_classes_kwargs.train.KLBaselineLoss.dataset "'data/miniboki_train/miniboki_train.txt.gz'" \
