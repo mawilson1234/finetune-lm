@@ -12,7 +12,7 @@ dependencies:
   - optuna
   - seaborn
   - PyPDF2
-  - plotly
+  - plotly # run plotly_get_chrome if needed!
   - scikit-learn
   - pip:
       - sball

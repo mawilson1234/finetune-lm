@@ -1,0 +1,37 @@
+#!/bin/bash
+
+#SBATCH --job-name=google-gemma-4-12B-crined-dr-29
+#SBATCH --output=joblogs/%x_%j.txt
+#SBATCH --mem-per-gpu=100G
+#SBATCH --partition=gpu_h100
+#SBATCH --gpus=3
+#SBATCH --gpus-per-task=3
+#SBATCH --gpus-per-node=3
+#SBATCH --time=01:00:00
+#SBATCH --mail-type=END,FAIL,INVALID_DEPEND
+
+module load miniconda
+
+source activate finetune-lm
+
+echo "Running script scripts/for_human_exp/google-gemma-4-12B/google-gemma-4-12B-crined-dr-29.sh"
+echo ""
+
+python core/finetune_lm.py \
+	--model_name_or_path "'google/gemma-4-12B'" \
+	--model_kwargs.device_map balanced \
+	--train_file "'data/crined_transitive_SVO-OSV_dr_for_human_exp/crined_transitive_SVO-OSV_dr_for_human_exp.txt.gz'" \
+	--validation_file "'data/crined_passive_SVO-OSV_dr_for_human_exp/crined_passive_SVO-OSV_dr_for_human_exp.txt.gz'" \
+	--patience 30 \
+	--epochs 1000 \
+	--min_epochs 100 \
+	--loss_classes.train loss_classes.OutputsDefaultLoss \
+						 loss_classes.KLBaselineLoss \
+	--loss_classes_kwargs.train.KLBaselineLoss.dataset "'data/miniboki_train/miniboki_train.txt.gz'" \
+	--loss_classes_kwargs.train.KLBaselineLoss.model_kwargs.device_map balanced \
+	--loss_classes_kwargs.train.KLBaselineLoss.scaleby 1.03 \
+	--train_optimizer_kwargs.lr 1.18e-05 \
+	--test_file "'data/syn_crined_ext_dr_for_human_exp/syn_crined_ext_dr_for_human_exp.txt.gz'" \
+				"'data/combined_fillers_for_human_exp/combined_fillers_for_human_exp.txt.gz'" \
+	--seed 29 \
+	--save_best_model_state_to_disk False
