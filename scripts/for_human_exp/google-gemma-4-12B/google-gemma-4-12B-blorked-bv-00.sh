@@ -1,13 +1,13 @@
 #!/bin/bash
 
-#SBATCH --job-name=google-gemma-4-12B-blorked-bv-01
+#SBATCH --job-name=google-gemma-4-12B-blorked-bv-00
 #SBATCH --output=joblogs/%x_%j.txt
 #SBATCH --mem-per-gpu=100G
 #SBATCH --partition=gpu_h100
 #SBATCH --gpus=3
 #SBATCH --gpus-per-task=3
 #SBATCH --gpus-per-node=3
-#SBATCH --time=01:00:00
+#SBATCH --time=02:00:00
 #SBATCH --mail-type=END,FAIL,INVALID_DEPEND
 
 module load miniconda

@@ -7,7 +7,7 @@
 #SBATCH --gpus=3
 #SBATCH --gpus-per-task=3
 #SBATCH --gpus-per-node=3
-#SBATCH --time=01:00:00
+#SBATCH --time=02:00:00
 #SBATCH --mail-type=END,FAIL,INVALID_DEPEND
 
 module load miniconda
