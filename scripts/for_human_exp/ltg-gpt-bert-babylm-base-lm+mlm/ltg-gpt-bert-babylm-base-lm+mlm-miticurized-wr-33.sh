@@ -50,8 +50,8 @@ python core/finetune_lm.py \
 	--loss_classes_kwargs.train.KLBaselineLoss.data_preprocessing_fn_strategy per_batch \
 	--loss_classes_kwargs.train.KLBaselineLoss.data_preprocessing_fn_kwargs.mask_fn data_preprocessing.mask_random_tokens \
 	--loss_classes_kwargs.train.KLBaselineLoss.tokenizer_kwargs.trust_remote_code \
-	--loss_classes_kwargs.train.KLBaselineLoss.scaleby 1.65 \
-	--train_optimizer_kwargs.lr 2e-05 \
+	--loss_classes_kwargs.train.KLBaselineLoss.scaleby 6.85 \
+	--train_optimizer_kwargs.lr 5.58e-05 \
 	--model_callbacks.pre_test model_modifiers.SetEncoderModeCallback \
 	--model_callbacks.pre_test_dataset model_modifiers.SwitchEncoderDecoderModesToOppositeOfWhenLastCalledCallback \
 	--data_preprocessing_fn.test data_preprocessing.identity_if_decoder_mask_if_encoder \
