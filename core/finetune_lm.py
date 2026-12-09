@@ -775,8 +775,8 @@ def extract_surprisals(
 	return metrics
 
 def finetune_lm(
-	model_args: ModelArguments, 
-	data_args: DataTrainingArguments, 
+	model_args: ModelArguments,
+	data_args: DataTrainingArguments,
 	optim_args: OptimizationArguments,
 	trial: Optional[optuna.trial.Trial] = None
 ) -> float:
@@ -983,7 +983,13 @@ def optimize_finetune_lm(
 				try:
 					fig = viz_function(study)
 					fig.write_image(os.path.join(tempdir, f'{i:0{len(str(len(viz_functions)))}d}.pdf'))
-				except Exception:
+				except TypeError:
+					# the first function isn't really a plotting function, so we catch the exception
+					# it raises
+					pass
+				except ValueError:
+					# one function sometimes doesn't work for the kind of studies we're running,
+					# so catch the error it raises
 					pass
 			
 			files = glob(os.path.join(tempdir, '*.pdf'))
@@ -1012,8 +1018,10 @@ def optimize_finetune_lm(
 	if data_args.output_dir is None:
 		data_args._set_output_dir(model_name=model_args.model_name_or_path)
 	
+	os.makedirs(data_args.output_dir, exist_ok=True)
+	
 	trials = optim_args.study.get_trials(
-		deepcopy=False, 
+		deepcopy=False,
 		states=[optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED]
 	)
 	n_complete = len(trials)
