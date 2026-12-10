@@ -14,7 +14,7 @@ module load miniconda
 
 source activate finetune-lm
 
-echo "Running script scripts/for_human_exp/google-gemma-4-12B/google-gemma-4-12B-blorked-bv-01.sh"
+echo "Running script scripts/for_human_exp/google-gemma-4-12B/google-gemma-4-12B-blorked-bv-00.sh"
 echo ""
 
 python core/finetune_lm.py \
