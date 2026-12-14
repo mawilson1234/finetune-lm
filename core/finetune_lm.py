@@ -559,6 +559,7 @@ def finetune_model(
 				best_dev_loss = np.mean(epoch_validation_losses)
 				patience_counter = 0
 				best_epoch = epoch + 1
+				# TODO: economize here and move this to CPU temporarily
 				best_model_state_dict = deepcopy(model.state_dict())
 			else:
 				patience_counter += 1
@@ -623,6 +624,9 @@ def finetune_model(
 		# do this so that the model is in its best performing state
 		# if we go on to use it later in the script
 		logger.info('Loading model state with lowest dev loss')
+		# TODO: figure out how to load this to the model using accelerate
+		# so that we can store it on the CPU during training instead of 
+		# taking up extra space on the GPU
 		model.load_state_dict(best_model_state_dict)
 	
 	# send back the lowest dev loss for optuna
