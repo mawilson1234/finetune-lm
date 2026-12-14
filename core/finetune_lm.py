@@ -625,7 +625,7 @@ def finetune_model(
 		# if we go on to use it later in the script
 		logger.info('Loading model state with lowest dev loss')
 		# TODO: figure out how to load this to the model using accelerate
-		# so that we can store it on the CPU during training instead of 
+		# so that we can store it on the CPU during training instead of
 		# taking up extra space on the GPU
 		model.load_state_dict(best_model_state_dict)
 	
