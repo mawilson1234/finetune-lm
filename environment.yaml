@@ -9,6 +9,8 @@ dependencies:
   - tqdm
   - transformers
   - accelerate
+  - tiktoken
+  - sentencepiece
   - optuna
   - seaborn
   - PyPDF2
