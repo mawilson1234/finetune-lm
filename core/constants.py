@@ -123,6 +123,10 @@ GEMMA_MODELS: set[str] = (
 	}
 )
 
+KIMI_MODELS: set[str] = (
+	{'moonshotai/Kimi-Linear-48B-A3B-Base'}
+)
+
 GPT_BERT_MODELS: set[str] = (
 	{f'ltg/gpt-bert-babylm-{s}' for s in {
 			'small', 'base',
@@ -137,8 +141,9 @@ NEXT_WORD_MODELS: set[str] = (
 	MAMBA_MODELS |
 	PYTHIA_MODELS |
 	OLMO_MODELS |
-	OLMO_2_MODELS | 
+	OLMO_2_MODELS |
 	GEMMA_MODELS |
+	KIMI_MODELS |
 	GPT_BERT_MODELS
 )
 
