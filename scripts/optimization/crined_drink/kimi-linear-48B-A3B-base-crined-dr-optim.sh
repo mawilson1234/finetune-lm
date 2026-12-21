@@ -2,7 +2,7 @@
 
 #SBATCH --job-name=Kimi-Linear-48B-A3B-Base-crined-dr-optim
 #SBATCH --output=joblogs/%x_%j.txt
-#SBATCH --mem-per-gpu=132G
+#SBATCH --mem-per-gpu=62G
 #SBATCH --partition=gpu_b200
 #SBATCH --gpus=6
 #SBATCH --gpus-per-task=6
