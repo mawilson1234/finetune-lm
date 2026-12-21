@@ -2,7 +2,7 @@
 
 #SBATCH --job-name=google-gemma-4-12B-irriticiated-dr-15
 #SBATCH --output=joblogs/%x_%j.txt
-#SBATCH --mem-per-gpu=100G
+#SBATCH --mem-per-gpu=24G
 #SBATCH --partition=gpu_rtx6000
 #SBATCH --gpus=3
 #SBATCH --gpus-per-task=3
