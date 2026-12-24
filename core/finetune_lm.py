@@ -484,8 +484,19 @@ def finetune_model(
 				best_dev_loss = np.mean(epoch_validation_losses)
 				patience_counter = 0
 				best_epoch = epoch + 1
-				# TODO: economize here and move this to CPU temporarily
-				best_model_state_dict = deepcopy(model.state_dict())
+				
+				if not data_args.move_tmp_state_dict_to_cpu:
+					best_model_state_dict = deepcopy(model.state_dict())
+				
+				# economize here and move this to CPU temporarily
+				# save the original devices so everything goes back to how
+				# device_map had it if we're doing this
+				if data_args.move_tmp_state_dict_to_cpu:
+					# this doesn't appear to be needed; it seems PyTorch handles this already
+					# state_dict_devices = {k: v.device for k, v in model.state_dict().items()}
+					
+					# we use deepcopy here just in case the model is already on the CPU
+					best_model_state_dict = {k: deepcopy(v.cpu()) for k, v in model.state_dict().items()}
 			else:
 				patience_counter += 1
 				patience_counter = min(data_args.patience, patience_counter)
@@ -558,10 +569,16 @@ def finetune_model(
 		# do this so that the model is in its best performing state
 		# if we go on to use it later in the script
 		logger.info('Loading model state with lowest dev loss')
-		# TODO: figure out how to load this to the model using accelerate
-		# so that we can store it on the CPU during training instead of
-		# taking up extra space on the GPU
 		model.load_state_dict(best_model_state_dict)
+		
+		# NOTE: the following doesn't seem to be necessary. loading the state
+		# dict already moves tensors to the correct device, it seems.
+		# load this to the model on CPU and then move it to the original
+		# devices one at a time if that's what we're doing
+		# if data_args.move_tmp_state_dict_to_cpu:
+		# 	state_dict = model.state_dict()
+		# 	for k, v in state_dict.items():
+		# 		state_dict[k] = state_dict[k].to(state_dict_devices[k])
 	
 	# send back the lowest dev loss for optuna
 	return best_dev_loss

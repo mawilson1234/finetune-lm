@@ -433,6 +433,15 @@ class DataTrainingArguments:
 		}
 	)
 	
+	move_tmp_state_dict_to_cpu: Optional[bool] = field(
+		default=False,
+		metadata={
+			'help': 'Whether to store the state dict of the best performing model on the CPU temorarily '
+			'during fine-tuning, to save GPU memory requirements. When loaded after fine-tuning, parameters '
+			'will be restored to the original devices they were on before they were placed on the CPU.'
+		}
+	)
+	
 	log_debug: Optional[bool] = field(
 		default=False,
 		metadata={
