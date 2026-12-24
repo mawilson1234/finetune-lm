@@ -2,12 +2,12 @@
 
 #SBATCH --job-name=google-gemma-4-31B-blorked-bv-00-cached-kl-loss-save-tmp-state-dict-on-cpu
 #SBATCH --output=joblogs/%x_%j.txt
-#SBATCH --mem=300G
+#SBATCH --mem=400G
 #SBATCH --partition=gpu_b200
-#SBATCH --gpus=3
+#SBATCH --gpus=2
 #SBATCH --ntasks=1
 #SBATCH --nodes=1
-#SBATCH --time=02:00:00
+#SBATCH --time=00:30:00
 #SBATCH --mail-type=END,FAIL,INVALID_DEPEND
 
 module load miniconda
