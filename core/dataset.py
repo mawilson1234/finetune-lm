@@ -3,6 +3,7 @@ import re
 import gzip
 import json
 import torch
+import random
 import logging
 logger = logging.getLogger(__name__)
 
@@ -285,9 +286,16 @@ class Dataset:
 		d = self.dataset[indices]
 		d['texts'] = [self.texts[i] for i in indices]
 		d['labels_text'] = [self.labels[i] for i in indices]
-		d['metadata'] = [self.labels[i] for i in indices]
+		d['metadata'] = [self.metadata[i] for i in indices]
 		
 		return d
 	
 	def __len__(self) -> int:
 		return len(self.dataset)
+	
+	def random_sample(self, k: int) -> dict[list | torch.Tensor]:
+		'''
+		Returns a random sample of k examples from
+		the dataset, as a dict of lists and torch.Tensors.
+		'''
+		return self[tuple(random.sample(range(len(self.dataset)), k=k))]

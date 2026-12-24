@@ -1,0 +1,33 @@
+#!/bin/bash
+
+#SBATCH --job-name=google-gemma-4-31B-blorked-bv-00-no-kl-loss
+#SBATCH --output=joblogs/%x_%j.txt
+#SBATCH --mem=250G
+#SBATCH --partition=gpu_b200
+#SBATCH --gpus=2
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --time=02-00:00:00
+#SBATCH --mail-type=END,FAIL,INVALID_DEPEND
+
+module load miniconda
+
+source activate finetune-lm
+
+echo "Running script scripts/for_human_exp/google-gemma-4-31B/google-gemma-4-31B-blorked-bv-00-no-kl-loss.sh"
+echo ""
+
+python core/finetune_lm.py \
+	--model_name_or_path "'google/gemma-4-31B'" \
+	--model_kwargs.device_map balanced \
+	--train_file "'data/blorked_transitive_SVO-OSV_bv_for_human_exp/blorked_transitive_SVO-OSV_bv_for_human_exp.txt.gz'" \
+	--validation_file "'data/blorked_passive_SVO-OSV_bv_for_human_exp/blorked_passive_SVO-OSV_bv_for_human_exp.txt.gz'" \
+	--patience 30 \
+	--epochs 1000 \
+	--min_epochs 100 \
+	--loss_classes.train loss_classes.OutputsDefaultLoss \
+	--train_optimizer_kwargs.lr 2.03e-05 \
+	--test_file "'data/syn_blorked_SVO-OSV_bv_for_human_exp/syn_blorked_SVO-OSV_bv_for_human_exp.txt.gz'" \
+				"'data/combined_fillers_for_human_exp/combined_fillers_for_human_exp.txt.gz'" \
+	--seed 0 \
+	--save_best_model_state_to_disk False

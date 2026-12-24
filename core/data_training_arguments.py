@@ -56,14 +56,14 @@ class DataTrainingArguments:
 		},
 	)
 	
-	pad_to_max_length: bool = field(
-		default=False,
-		metadata={
-			"help": "Whether to pad all samples to model maximum sentence length. "
-			"If False, will pad the samples dynamically when batching to the maximum length in the batch. More "
-			"efficient on GPU but very bad for TPU."
-		},
-	)
+	# pad_to_max_length: bool = field(
+	# 	default=False,
+	# 	metadata={
+	# 		"help": "Whether to pad all samples to model maximum sentence length. "
+	# 		"If False, will pad the samples dynamically when batching to the maximum length in the batch. More "
+	# 		"efficient on GPU but very bad for TPU."
+	# 	},
+	# )
 	
 	max_train_samples: Optional[int] = field(
 		default=None,
@@ -110,12 +110,12 @@ class DataTrainingArguments:
 		}
 	)
 	
-	ignore_pad_token_for_loss: Optional[bool] = field(
-		default=True,
-		metadata={
-			"help": "Whether to ignore the tokens corresponding to padded labels in the loss computation or not."
-		},
-	)
+	# ignore_pad_token_for_loss: Optional[bool] = field(
+	# 	default=True,
+	# 	metadata={
+	# 		"help": "Whether to ignore the tokens corresponding to padded labels in the loss computation or not."
+	# 	},
+	# )
 	
 	data_preprocessing_fn: Optional[Union[Callable, dict[str,Callable]]] = field(
 		default_factory=lambda: {
@@ -242,6 +242,13 @@ class DataTrainingArguments:
 					'n_examples_per_batch': 20,
 					'max_samples_per_dataset': None,
 				},
+				'CachedKLBaselineLoss': {
+					'dataset': None,
+					'batch_size': 32,
+					'scaleby': 2.5,
+					'n_examples_per_batch': 20,
+					'max_samples_per_dataset': None,
+				},
 			},
 			'validation': {
 				'OutputsDefaultLoss': {},
@@ -287,6 +294,79 @@ class DataTrainingArguments:
 		}
 	)
 	
+	evaluation_fns_collate_fns: Optional[dict] = field(
+		default_factory=lambda: {
+			'train': list.extend,
+			'validation': list.extend,
+			'test': list.extend,
+		},
+		metadata={
+			'help': 'A dictionary specifying which functions to use collate results from the evaluation '
+			'functions. Since the return value for the default evaluation fns is a list, the default '
+			'value is `list.extend`. The functions must take two arguments and return one argument of the '
+			'same type as both inputs.'
+		}
+	)
+	
+	evaluation_fns_collate_fns_kwargs: Optional[dict] = field(
+		default_factory=lambda: {
+			'train': {},
+			'validation': {},
+			'test': {},
+		},
+		metadata={
+			'help': 'A dictionary specifying kwargs to pass to the evaluation_fns_collate_fns.'
+		}
+	)
+	
+	results_container_fns: Optional[dict] = field(
+		default_factory=lambda: {
+			'train': lambda: [],
+			'validation': lambda: [],
+			'test': lambda: [],
+		},
+		metadata={
+			'help': 'A dictionary specifying which functions to use to set up empty containers '
+			'to which the results will be added during the training and test loops. Default is '
+			'a lambda function that returns an empty list.'
+		}
+	)
+	
+	save_results_fns: Optional[dict] = field(
+		default_factory=lambda: {
+			'train': [data_evaluation.save_to_csv_gz, data_evaluation.save_loss_plot],
+			'test': [data_evaluation.save_to_csv_gz],
+		},
+		metadata={
+			'help': 'A dictionary specifying which functions to use to save the results for each dataset. '
+			'Train and validation datasets are combined for this.'
+		}
+	)
+	
+	save_results_fns_kwargs: Optional[dict] = field(
+		default_factory=lambda: {
+			'train': {
+				'save_to_csv_gz': {
+					'filename': 'metrics.csv.gz',
+					'move_to_beginning': ['model_name', 'task', 'n_params']
+				},
+				'save_loss_plot': {
+					'filename': 'loss_curves.pdf',
+				}
+			},
+			'test': {
+				'save_to_csv_gz': {
+					'filename': '{basename}-test_results.csv.gz',
+					'move_to_beginning': ['model_name', 'task', 'n_params', 'dataset_name']
+				}
+			},
+		},
+		metadata={
+			'help': 'A dictionary specifying kwargs to pass to the save_results_fns. By default, these '
+			'are passed the results, the data training arguments, the model, the model name, and the filename.'
+		}
+	)
+	
 	output_dir: Optional[str] = field(
 		default=None,
 		metadata={
@@ -319,6 +399,30 @@ class DataTrainingArguments:
 			"it is interrupted. Useful for large models which may not be able to finish "
 			"on time within cluster resource limits."
 		},
+	)
+	
+	save_tmp_test_files_fn: Optional[Callable] = field(
+		default=data_evaluation.save_to_json_gz,
+		metadata={
+			'help': 'The function to use when saving temporary results to disk for each '
+			'as they are computed.'
+		}
+	)
+	
+	save_tmp_test_files_filename: Optional[str] = field(
+		default='tmpbatch{i}.json.gz',
+		metadata={
+			'help': 'The filename format to use for the temporary files. {basename} will '
+			'be replaced with the model name with `/` replaced by `-`, and {i} will be '
+			'replaced with the batch number.'
+		}
+	)
+	
+	load_tmp_test_files_fn: Optional[Callable] = field(
+		default = data_evaluation.load_from_json_gz,
+		metadata={
+			'help': 'The function to use to load temporary results from disk.'
+		}
 	)
 	
 	save_best_model_state_to_disk: Optional[bool] = field(
@@ -481,6 +585,12 @@ class DataTrainingArguments:
 				setattr(self, k, self.train_optimizer_kwargs[k])
 				self._added_in_post_init.append(k)
 		
+		# put loss classes into lists if they're not lists since
+		# this makes everything easier and consistent later
+		for dataset_type in self.loss_classes:
+			if not isinstance(self.loss_classes[dataset_type], list):
+				self.loss_classes[dataset_type] = [self.loss_classes[dataset_type]]
+		
 		# need to do this for the loss function parameters, too
 		# we'll later retrieve them from the dataclass itself,
 		# so this will allow easier optimization.
@@ -495,6 +605,12 @@ class DataTrainingArguments:
 		
 		if self.patience is None:
 			self.patience = self.epochs
+		
+		# this helps us when we set a single function from the command line,
+		# since we iterate over these functions later
+		for k in self.save_results_fns:
+			if not isinstance(self.save_results_fns[k], list):
+				self.save_results_fns[k] = [self.save_results_fns[k]]
 	
 	# this lets us view attributes added during post_init
 	# that we want in the repr for reproduceability during

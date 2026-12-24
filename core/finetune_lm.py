@@ -48,8 +48,8 @@ transformers.utils.logging.set_verbosity_error()
 import data_preprocessing
 
 import numpy as np
-import pandas as pd
-import seaborn as sns
+# import pandas as pd
+# import seaborn as sns
 
 from glob import glob
 from copy import deepcopy
@@ -164,83 +164,6 @@ def finetune_model(
 		outputs.loss = losses_reduced
 		return outputs.loss
 	
-	def save_loss_plot(output_dir: str, metrics: pd.DataFrame) -> None:
-		'''
-		Saves a plot of the losses during training.
-		'''
-		def add_batch_number_prop(group):
-			# we add one to the max since otherwise we'd end up getting to the next epoch,
-			# since we'd be adding 1 for the final batch.
-			group['batch_number_prop'] = group['batch_number']/(max(group['batch_number']) + 1)
-			return group
-		
-		# so we don't accidentally modify anything in place
-		metrics = deepcopy(metrics)
-		metrics = (
-			metrics
-				.drop(
-					columns=[
-						'item', 'input_text', 'word_num', 'token_num_in_word',
-						'token', 'token_id', 'token_is_start_of_word', 'token_is_word',
-						'surprisal', 'predicted_token',
-					]
-				)
-				.drop_duplicates(ignore_index=True)
-		)
-		# set the values for each batch to intermediates
-		metrics = (
-			metrics
-				.groupby('epoch')[metrics.columns]
-				.apply(add_batch_number_prop)
-				.reset_index(drop=True)
-				.assign(
-					original_epoch=lambda df: df['epoch'],
-					epoch=lambda df: df['epoch'] + df['batch_number_prop']
-				)
-		)
-		
-		sns.set_theme(rc={'figure.figsize': (8.5*(16/9), 8.5)})
-		plot_title = f'{metrics["model_name"].unique()[0]} ({metrics["n_params"].unique()[0]}) loss curves'
-		
-		# if we have the kl_loss, subtract it from the regular loss
-		# for training to get the loss on just the training set
-		metrics['loss_type'] = metrics.dataset_type.copy()
-		for c in [col for col in metrics.columns if col.endswith('Loss')]:
-			loss_col = metrics.dropna(subset=[c]).reset_index(drop=True)
-			# if there's only one loss value for a dataset type, then we don't 
-			# need to plot the individual losses separately.
-			for dataset in loss_col.dataset_type.unique():
-				# this is true if there's only one column for the dataset
-				# we're checking that has non-NA loss values. In that case,
-				# we don't need to plot the loss twice redundantly (since we'll
-				# already be plotting it as the overall loss), so we remove
-				# this dataset from the losses
-				if len(loss_col[loss_col.dataset_type == dataset][['dataset_type'] + [c for c in loss_col.columns if c.endswith('Loss')]].dropna(axis=1).columns) == 2:
-					loss_col = loss_col[loss_col.dataset_type != dataset].copy()
-			
-			# if there's anything left after we've removed the identical
-			# losses to the overall loss, add them so they'll be included
-			# separately in the plot.
-			if len(loss_col) != 0:
-				loss_col.loss = loss_col[c].copy()
-				loss_col.loss_type = loss_col.dataset_type + f' ({c})'
-				metrics = pd.concat([metrics, loss_col]).reset_index(drop=True)
-		
-		metrics.dataset_type = metrics.loss_type
-		metrics = metrics.sort_values(['epoch', 'dataset_type']).reset_index(drop=True)
-		metrics.dataset_name = metrics.dataset_type + ' (' + metrics.dataset_name + ')'
-		
-		p = sns.lineplot(
-			data=metrics,
-			x='epoch',
-			y='loss',
-			hue='dataset_name',
-		)
-		p.axes.set_ylim(bottom=0)
-		p.set_title(plot_title)
-		fig = p.get_figure()
-		fig.savefig(os.path.join(output_dir, 'loss_curves.pdf'))
-	
 	losses = {}
 	for dataset_type in data_args.loss_classes:
 		losses[dataset_type] = []
@@ -297,7 +220,7 @@ def finetune_model(
 	optimizer = data_args.train_optimizer(params=model.parameters(), **optimizer_kwargs)
 	
 	if trial is None:
-		metrics = []
+		metrics = data_args.results_container_fns.get('train', lambda: [])()
 	
 	logger.info(f'Beginning training ({data_args.min_epochs=}).')
 	with logging_redirect_tqdm(), trange(data_args.epochs) as epochs:
@@ -424,7 +347,8 @@ def finetune_model(
 						addl_kwargs.update(dict(model_mode=model_mode))
 					
 					for fn in data_args.evaluation_fns.get('train', []):
-						metrics.extend(
+						data_args.evaluation_fns_collate_fns.get('train', list.extend)(
+							metrics,
 							fn(
 								model=model,
 								tokenizer=tokenizer,
@@ -527,7 +451,8 @@ def finetune_model(
 						addl_kwargs.update(dict(model_mode=model_mode))
 					
 					for fn in data_args.evaluation_fns.get('validation', []):
-						metrics.extend(
+						data_args.evaluation_fns_collate_fns.get('validation', list.extend)(
+							metrics,
 							fn(
 								model=model,
 								tokenizer=tokenizer,
@@ -595,18 +520,27 @@ def finetune_model(
 		callback(epoch=None, batch=None)
 	
 	if trial is None:
-		metrics = pd.DataFrame(metrics)
-		metrics = metrics.assign(
-			model_name=re.sub('["\']', '', model.config.name_or_path),
-			task=get_model_task(model.config.name_or_path),
-			n_params=f'{round(model.num_parameters()/1000000)}M',
-		)
+		if data_args.test_output_file_prefix is None:
+			basename = re.sub(r'[\\/]', '-', model.name_or_path)
+		else:
+			basename = data_args.test_output_file_prefix
 		
-		move_to_beginning = ['model_name', 'task', 'n_params']
-		metrics = metrics[move_to_beginning + [c for c in metrics.columns if not c in move_to_beginning]]
-		save_loss_plot(output_dir=data_args.output_dir, metrics=metrics)
-		
-		metrics.to_csv(os.path.join(data_args.output_dir, 'metrics.csv.gz'), index=False, na_rep='NA')
+		for i, fn in enumerate(data_args.save_results_fns.get('train', [])):
+			filename = data_args.save_results_fns_kwargs.get('train', {}).get(fn.__name__, {}).get('filename', None)
+			if filename is None:
+				filename = '{basename}-train_results-{i}.csv.gz'
+			
+			filename = filename.format(basename=basename, i=i)
+			
+			fn(
+				results=metrics, data_args=data_args, model=model,
+				model_name=re.sub('["\']', '', model.config.name_or_path),
+				filename=filename,
+				**{
+					k: v for k, v in data_args.save_results_fns_kwargs.get('train', {}).get(fn.__name__, {}).items()
+					if k != 'filename'
+				}
+			)
 		
 		if data_args.save_best_model_state_to_disk:
 			logger.info(f'Saving model state with lowest dev loss (epoch={best_epoch}) to disk')
@@ -660,6 +594,7 @@ def extract_surprisals(
 		list[dict]: a list of dictionaries containing surprisals for each token of each sentence
 				    in the test dataset along with associated metadata.
 	'''
+	basename = re.sub(r'[\\/]', '-', model.name_or_path)
 	dataloader = DataLoader(
 		dataset.dataset,
 		batch_size=data_args.per_device_test_batch_size,
@@ -690,7 +625,7 @@ def extract_surprisals(
 			data_args.evaluation_fns[dataset_type] = [data_args.evaluation_fns[dataset_type]]
 	
 	n_observed_examples = 0
-	metrics = []
+	metrics = data_args.results_container_fns.get('test', lambda: [])()
 	
 	for i, inputs in tqdm(enumerate(dataloader), total=len(dataloader)):
 		for callback in model_callbacks.get('pre_test_batch', []):
@@ -702,11 +637,18 @@ def extract_surprisals(
 		input_nums = list(range(n_observed_examples, n_observed_examples + n_examples_in_batch))
 		n_observed_examples += n_examples_in_batch
 		
-		if data_args.save_tmp_test_files and os.path.isfile(f'tmpbatch{i}.json.gz'):
-			with gzip.open(f'tmpbatch{i}.json.gz', 'rt', encoding='utf8') as in_file:
-				metrics.extend([json.loads(l.strip()) for l in in_file.readlines()])
-			
-			continue
+		if data_args.save_tmp_test_files:
+			filename = data_args.save_tmp_test_files_filename.format(basename=basename, i=i)
+			if os.path.isfile(os.path.join(data_args.output_dir, filename)):
+				data_args.evaluation_fns_collate_fns.get('test', list.extend)(
+					metrics,
+					data_args.load_tmp_test_files_fn(
+						data_args=data_args,
+						filename=filename
+					)
+				)
+				
+				continue
 		
 		input_texts = dataset.texts[(n_observed_examples - n_examples_in_batch):n_observed_examples]
 		input_labels = dataset.labels[(n_observed_examples - n_examples_in_batch):n_observed_examples]
@@ -760,14 +702,19 @@ def extract_surprisals(
 				**additional_metadata,
 				**data_args.evaluation_fns_kwargs.get('test', {}).get(fn.__name__, {}),
 			)
-		
-			if data_args.save_tmp_test_files:
-				with gzip.open(f'tmpbatch{i}.json.gz', 'at', encoding='utf8') as out_file:
-					for i, result in enumerate(results):
-						_ = out_file.write(json.dumps(result))
-						_ = out_file.write('\n')
 			
-			metrics.extend(results)
+			# TODO: this needs to be customizable
+			if data_args.save_tmp_test_files:
+				filename = data_args.save_tmp_test_files_filename.format(basename=basename, i=i)
+				data_args.save_tmp_test_files_fn(
+					results=results,
+					data_args=data_args,
+					model=model,
+					model_name=model.name_or_path,
+					filename = filename,
+				)
+			
+			data_args.evaluation_fns_collate_fns.get('test', list.extend)(metrics, results)
 		
 		for callback in model_callbacks.get('post_test_batch', []):
 			callback(epoch=None, batch=i)
@@ -868,7 +815,7 @@ def finetune_lm(
 		for callback in model_callbacks.get('pre_test', []):
 			callback(epoch=None, batch=None)
 		
-		test_results = []
+		test_results = data_args.results_container_fns.get('test', lambda: [])()
 		logger.info('Beginning testing...')
 		for test_file in data_args.test_file:
 			for callback in model_callbacks.get('pre_test_dataset', []):
@@ -888,7 +835,8 @@ def finetune_lm(
 				data_preprocessing_fn_strategy=data_args.data_preprocessing_fn_strategy.get('test', 'once'),
 			)
 			
-			test_results.extend(
+			data_args.evaluation_fns_collate_fns.get('test', list.extend)(
+				test_results,
 				extract_surprisals(
 					model=model,
 					tokenizer=tokenizer,
@@ -904,36 +852,26 @@ def finetune_lm(
 			for callback in model_callbacks.get('post_test_dataset', []):
 				callback(epoch=None, batch=None)
 		
-		test_results = pd.DataFrame(test_results)
-		test_results = test_results.assign(
-			model_name=data_args.output_dir,
-			task=get_model_task(model.config.name_or_path),
-			n_params=f'{round(model.num_parameters()/1000000)}M',
-		)
-		move_to_beginning = ['model_name', 'task', 'n_params', 'dataset_name']
-		test_results = test_results[
-			move_to_beginning + 
-			[c for c in test_results.columns if not c in move_to_beginning]
-		]
 		if data_args.test_output_file_prefix is None:
 			basename = re.sub(r'[\\/]', '-', model.name_or_path)
 		else:
 			basename = data_args.test_output_file_prefix
 		
-		# this happens if we're just running test files on
-		# a huggingface model directly, and not on one we've
-		# fine-tuned
-		if not os.path.isdir(data_args.output_dir):
-			os.makedirs(data_args.output_dir, exist_ok=True)
-		
-		test_results.to_csv(
-			os.path.join(
-				data_args.output_dir,
-				f'{basename}-test_results.csv.gz'
-			),
-			index=False,
-			na_rep='NA',
-		)
+		for i, fn in enumerate(data_args.save_results_fns.get('test', [])):
+			filename = data_args.save_results_fns_kwargs.get('test', {}).get(fn.__name__, {}).get('filename', None)
+			if filename is None:
+				filename = '{basename}-test_results-{i}.csv.gz'
+			
+			filename = filename.format(basename=basename, i=i)
+			
+			fn(
+				results=test_results, data_args=data_args, model=model,
+				filename=filename,
+				**{
+					k: v for k, v in data_args.save_results_fns_kwargs.get('test', {}).get(fn.__name__, {}).items()
+					if k != 'filename'
+				}
+			)
 	
 	logger.info('All tasks complete.')
 	if data_args.train_file:

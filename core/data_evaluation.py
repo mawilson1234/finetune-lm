@@ -1,7 +1,10 @@
 import re
+import gzip
 import torch
+import pickle as pkl
 import torch.nn.functional as F
 
+from copy import deepcopy
 from typing import Callable
 from constants import *
 from transformers import (
@@ -590,3 +593,226 @@ def evaluate_S2S_batch(
 					tokens_seen += 1
 	
 	return metrics
+
+def save_logits(
+	model: AutoModelForCausalLM,
+	tokenizer: AutoTokenizer,
+	inputs: dict[str,torch.Tensor],
+	input_texts: list[str],
+	input_labels: list[str],
+	batch_outputs: ModelOutput,
+	input_nums: list[int] = None,
+	batch_metadata: list[dict] = None,
+	remove_pad_tokens: bool = True,
+	**additional_metadata
+) -> dict[str,torch.Tensor]:
+	'''Maps raw logits to a dict with input sequences as keys.'''
+	if not remove_pad_tokens:
+		return {s: l.to('cpu') for s, l in zip(input_texts, batch_outputs.logits)}
+	
+	pad_indices = inputs['input_ids'] == tokenizer.pad_token_id
+	
+	# we want to keep the first index as a pad if it is one,
+	# since that serves as the bos token
+	pad_indices[:,0] = False
+
+	return {s: l[~pad_idx].to('cpu') for s, l, pad_idx in zip(input_texts, batch_outputs.logits, pad_indices)}
+
+def save_to_csv_gz(
+	results: list[dict],
+	data_args: 'DataTrainingArguments',
+	model: AutoModel,
+	model_name: str = None,
+	filename: str = None,
+	move_to_beginning: list[str] = None
+) -> None:
+	import pandas as pd
+	
+	results = pd.DataFrame(results)
+	
+	if model_name is None:
+		model_name = data_args.output_dir
+	
+	results = results.assign(
+		model_name=model_name,
+		task=get_model_task(model.config.name_or_path),
+		n_params=f'{round(model.num_parameters()/1000000)}M',
+	)
+	
+	if move_to_beginning is None:
+		move_to_beginning = []
+	
+	results = results[
+		move_to_beginning + 
+		[c for c in results.columns if not c in move_to_beginning]
+	]
+	
+	# this happens if we're just running test files on
+	# a huggingface model directly, and not on one we've
+	# fine-tuned
+	if not os.path.isdir(data_args.output_dir):
+		os.makedirs(data_args.output_dir, exist_ok=True)
+	
+	results.to_csv(
+		os.path.join(data_args.output_dir, filename),
+		index=False,
+		na_rep='NA',
+	)
+
+def save_loss_plot(
+	results: list[dict],
+	data_args: 'DataTrainingArguments',
+	model: AutoModel,
+	model_name: str = None,
+	filename: str = 'loss_curves.pdf',
+) -> None:
+	'''
+	Saves a plot of the losses during training.
+	'''
+	import pandas as pd
+	import seaborn as sns
+	
+	def add_batch_number_prop(group):
+		# we add one to the max since otherwise we'd end up getting to the next epoch,
+		# since we'd be adding 1 for the final batch.
+		group['batch_number_prop'] = group['batch_number']/(max(group['batch_number']) + 1)
+		return group
+	
+	results = pd.DataFrame(results)
+	
+	if model_name is None:
+		model_name = re.sub('["\']', '', model.config.name_or_path)
+	
+	results = results.assign(
+		model_name=model_name,
+		n_params=f'{round(model.num_parameters()/1000000)}M',
+	)
+	
+	# so we don't accidentally modify anything in place
+	results = deepcopy(results)
+	results = (
+		results
+			.drop(
+				columns=[
+					c for c in [
+						'item', 'input_text', 'word_num', 'token_num_in_word',
+						'token', 'token_id', 'token_is_start_of_word', 'token_is_word',
+						'surprisal', 'predicted_token',
+					] if c in results.columns
+				]
+			)
+			.drop_duplicates(ignore_index=True)
+	)
+	# set the values for each batch to intermediates
+	results = (
+		results
+			.groupby('epoch')[results.columns]
+			.apply(add_batch_number_prop)
+			.reset_index(drop=True)
+			.assign(
+				original_epoch=lambda df: df['epoch'],
+				epoch=lambda df: df['epoch'] + df['batch_number_prop']
+			)
+	)
+	
+	sns.set_theme(rc={'figure.figsize': (8.5*(16/9), 8.5)})
+	plot_title = f'{results["model_name"].unique()[0]} ({results["n_params"].unique()[0]}) loss curves'
+	
+	# if we have the kl_loss, subtract it from the regular loss
+	# for training to get the loss on just the training set
+	results['loss_type'] = results.dataset_type.copy()
+	for c in [col for col in results.columns if col.endswith('Loss')]:
+		loss_col = results.dropna(subset=[c]).reset_index(drop=True)
+		# if there's only one loss value for a dataset type, then we don't 
+		# need to plot the individual losses separately.
+		for dataset in loss_col.dataset_type.unique():
+			# this is true if there's only one column for the dataset
+			# we're checking that has non-NA loss values. In that case,
+			# we don't need to plot the loss twice redundantly (since we'll
+			# already be plotting it as the overall loss), so we remove
+			# this dataset from the losses
+			if len(loss_col[loss_col.dataset_type == dataset][['dataset_type'] + [c for c in loss_col.columns if c.endswith('Loss')]].dropna(axis=1).columns) == 2:
+				loss_col = loss_col[loss_col.dataset_type != dataset].copy()
+		
+		# if there's anything left after we've removed the identical
+		# losses to the overall loss, add them so they'll be included
+		# separately in the plot.
+		if len(loss_col) != 0:
+			loss_col.loss = loss_col[c].copy()
+			loss_col.loss_type = loss_col.dataset_type + f' ({c})'
+			results = pd.concat([results, loss_col]).reset_index(drop=True)
+	
+	results.dataset_type = results.loss_type
+	results = results.sort_values(['epoch', 'dataset_type']).reset_index(drop=True)
+	results.dataset_name = results.dataset_type + ' (' + results.dataset_name + ')'
+	
+	p = sns.lineplot(
+		data=results,
+		x='epoch',
+		y='loss',
+		hue='dataset_name',
+	)
+	p.axes.set_ylim(bottom=0)
+	p.set_title(plot_title)
+	fig = p.get_figure()
+	fig.savefig(os.path.join(data_args.output_dir, filename))
+
+def dict_update_wrapper(d1: dict, d2: dict) -> None:
+	'''
+	Wrapper around dict.update to facilitate cli.
+	'''
+	d1.update(d2)
+
+def dict_wrapper() -> dict:
+	'''
+	Wrapper around dict constructor to facilitate cli.
+	'''
+	return {}
+
+def pickle(
+	results: 'any',
+	data_args: 'DataTrainingArguments',
+	model: AutoModel,
+	model_name: str = None,
+	filename: str = None,
+) -> None:
+	'''
+	Saves results to pickle.
+	'''
+	with gzip.open(os.path.join(data_args.output_dir, filename), 'wb') as out_file:
+		pkl.dump(results, out_file)
+
+def save_to_json_gz(
+	results: 'any',
+	data_args: 'DataTrainingArguments',
+	model: AutoModel,
+	model_name: str = None,
+	filename: str = None,
+) -> None:
+	'''
+	Saves raw results to a gzipped json file.
+	'''
+	with gzip.open(os.path.join(data_args.output_dir, filename), 'at', encoding='utf8') as out_file:
+		for result in results:
+			_ = out_file.write(json.dumps(result))
+			_ = out_file.write('\n')
+
+def load_from_json_gz(
+	data_args: 'DataTrainingArguments',
+	filename: str = None,
+) -> list[dict]:
+	'''
+	Loads (tmp) results from a json gz file.
+	'''
+	with gzip.open(os.path.join(data_args.output_dir, filename), 'rt', encoding='utf8') as in_file:
+		results = [json.loads(l.strip()) for l in in_file.readlines()]
+	
+	return results
+			
+
+def noop(*args, **kwargs) -> None:
+	'''
+	Does nothing. Useful when the point of your script
+	is to save temporary files.
+	'''
+	return None
