@@ -419,7 +419,7 @@ class DataTrainingArguments:
 	)
 	
 	load_tmp_test_files_fn: Optional[Callable] = field(
-		default = data_evaluation.load_from_json_gz,
+		default=data_evaluation.load_from_json_gz,
 		metadata={
 			'help': 'The function to use to load temporary results from disk.'
 		}
@@ -445,7 +445,45 @@ class DataTrainingArguments:
 	log_debug: Optional[bool] = field(
 		default=False,
 		metadata={
-			"help": "Whether to log debug messages."
+			'help': 'Whether to log debug messages.'
+		}
+	)
+	
+	do_profile: Optional[bool] = field(
+		default=False,
+		metadata={
+			'help': 'Whether to wrap the finetuning procedure in a torch profiler for diagnosing '
+			'performance bottlenecks.'
+		}
+	)
+	
+	profile_kwargs: Optional[dict] = field(
+		default_factory=lambda: {
+			'activities': [torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
+		},
+		metadata={
+			'help': 'Kwargs passed to `torch.profile.profile` context manager.'
+		}
+	)
+	
+	export_chrome_trace_kwargs: Optional[dict] = field(
+		default_factory=lambda: {},
+		metadata={
+			'help': 'Kwargs passed to `torch.profile.Profiler.export_chrome_trace`.'
+		}
+	)
+	
+	key_averages_kwargs: Optional[dict] = field(
+		default_factory=lambda: {},
+		metadata={
+			'help': 'Kwargs passed to `torch.profile.Profiler.key_averages`.'
+		}
+	)
+	
+	table_kwargs: Optional[dict] = field(
+		default_factory=lambda: {},
+		metadata={
+			'help': 'Kwargs passed to `torch.profile.Profiler.key_averages().table`.'
 		}
 	)
 	

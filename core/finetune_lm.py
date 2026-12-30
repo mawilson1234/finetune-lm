@@ -1,25 +1,4 @@
-########################################################################################################
-# This script is (heavily) adapted from a script by HuggingFace Inc. 								   #
-# It has been modified by Michael Wilson (2025).   			   										   #
-########################################################################################################
-#
-# coding=utf-8
-# Copyright The HuggingFace Team and The HuggingFace Inc. team. All rights reserved.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#	 http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
 import logging
-
-# setup logging
 logging.basicConfig(
 	format='%(asctime)s - %(levelname)s - %(name)s - %(message)s',
 	datefmt="%m/%d/%Y %H:%M:%S",
@@ -48,8 +27,6 @@ transformers.utils.logging.set_verbosity_error()
 import data_preprocessing
 
 import numpy as np
-# import pandas as pd
-# import seaborn as sns
 
 from glob import glob
 from copy import deepcopy
@@ -66,6 +43,10 @@ from transformers import (
 )
 from transformers.utils.generic import ModelOutput
 from torch.utils.data import DataLoader
+
+from contextlib import nullcontext
+from torch.profiler import profile, ProfilerActivity, record_function
+
 from tqdm.contrib.logging import logging_redirect_tqdm
 
 # we need to do this in a try block so that this 
@@ -151,7 +132,12 @@ def finetune_model(
 										  KL divergence loss is defined at class initialization according to passed options
 										  otherwise, return the original model loss
 		'''
-		losses = [loss(outputs, labels) for loss in losses_to_compute]
+		losses = []
+		for loss in losses_to_compute:
+			with record_function(f'compute_loss_{loss.__class__.__name__}') if data_args.do_profile else nullcontext():
+				losses.append(loss(outputs, labels))
+		
+		# losses = [loss(outputs, labels) for loss in losses_to_compute]
 		loss_names = [loss.__class__.__name__ for loss in losses_to_compute]
 		
 		# set the individual losses as attributes
@@ -160,38 +146,42 @@ def finetune_model(
 		for loss, loss_name in zip(losses, loss_names):
 			outputs.losses[loss_name] = loss
 		
-		losses_reduced = loss_reduction_fn(torch.stack(losses))
+		with record_function('reduce_losses') if data_args.do_profile else nullcontext():
+			losses_reduced = loss_reduction_fn(torch.stack(losses))
+		
 		outputs.loss = losses_reduced
 		return outputs.loss
 	
-	losses = {}
-	for dataset_type in data_args.loss_classes:
-		losses[dataset_type] = []
-		for klass in data_args.loss_classes[dataset_type]:
-			# we load these from the data_args directly rather than the kwargs
-			# within it to make it easier to (since that way we don't have to
-			# have optuna set values nested inside other things, but can instead
-			# just suggest a value directly on any attr of the data_args.
-			kwargs = {
-				key: getattr(data_args, f'{dataset_type}_{klass.__name__}_{key}')
-				for key in data_args.loss_classes_kwargs.get(dataset_type, {}).get(klass.__name__, {})
-			}
-			losses[dataset_type].append(klass(model=model, tokenizer=tokenizer, **kwargs))
+	with record_function('setup_losses') if data_args.do_profile else nullcontext():
+		losses = {}
+		for dataset_type in data_args.loss_classes:
+			losses[dataset_type] = []
+			for klass in data_args.loss_classes[dataset_type]:
+				# we load these from the data_args directly rather than the kwargs
+				# within it to make it easier to (since that way we don't have to
+				# have optuna set values nested inside other things, but can instead
+				# just suggest a value directly on any attr of the data_args.
+				kwargs = {
+					key: getattr(data_args, f'{dataset_type}_{klass.__name__}_{key}')
+					for key in data_args.loss_classes_kwargs.get(dataset_type, {}).get(klass.__name__, {})
+				}
+				losses[dataset_type].append(klass(model=model, tokenizer=tokenizer, **kwargs))
 	
-	model_callbacks = {}
-	for when_to_run_callbacks in model_args.model_callbacks:
-		model_callbacks[when_to_run_callbacks] = model_args.model_callbacks[when_to_run_callbacks]
-		if model_callbacks[when_to_run_callbacks] and not isinstance(model_callbacks[when_to_run_callbacks], list):
-			model_callbacks[when_to_run_callbacks] = [model_callbacks[when_to_run_callbacks]]
-		
-		if model_callbacks[when_to_run_callbacks]:
-			model_callbacks[when_to_run_callbacks] = [
-				callback(
-					model=model, tokenizer=tokenizer,
-					**model_args.model_callbacks_kwargs.get(when_to_run_callbacks, {}).get(callback.__name__, {})
-				)
-				for callback in model_callbacks[when_to_run_callbacks]
-			]
+	with record_function('setup_model_callbacks_train') if data_args.do_profile else nullcontext():
+		model_callbacks = {}
+		for when_to_run_callbacks in model_args.model_callbacks:
+			model_callbacks[when_to_run_callbacks] = model_args.model_callbacks[when_to_run_callbacks]
+			if model_callbacks[when_to_run_callbacks] and not isinstance(model_callbacks[when_to_run_callbacks], list):
+				model_callbacks[when_to_run_callbacks] = [model_callbacks[when_to_run_callbacks]]
+			
+			if model_callbacks[when_to_run_callbacks]:
+				model_callbacks[when_to_run_callbacks] = [
+					callback(
+						model=model, tokenizer=tokenizer,
+						**model_args.model_callbacks_kwargs.get(when_to_run_callbacks, {}).get(callback.__name__, {})
+					)
+					for callback in model_callbacks[when_to_run_callbacks]
+				]
 	
 	for dataset_type in data_args.evaluation_fns:
 		if not isinstance(data_args.evaluation_fns[dataset_type], list):
@@ -213,11 +203,25 @@ def finetune_model(
 	# not nested. So, we unpack them here and replace the values in the dict
 	# with the values set to the dataclass. It's ugly since we're duplicating the 
 	# info in multiple places, but it works.
-	optimizer_kwargs = {k: getattr(data_args, k) for k in data_args.train_optimizer_kwargs}
-	if 'lr' in optimizer_kwargs:
-		optimizer_kwargs['lr'] = optimizer_kwargs['lr'] * data_args.gradient_accumulation_steps
+	with record_function('setup_optimizer') if data_args.do_profile else nullcontext():
+		optimizer_kwargs = {k: getattr(data_args, k) for k in data_args.train_optimizer_kwargs}
+		if 'lr' in optimizer_kwargs:
+			optimizer_kwargs['lr'] = optimizer_kwargs['lr'] * data_args.gradient_accumulation_steps
+		
+		optimizer = data_args.train_optimizer(params=model.parameters(), **optimizer_kwargs)
 	
-	optimizer = data_args.train_optimizer(params=model.parameters(), **optimizer_kwargs)
+	dataloader = dict(
+		train=DataLoader(
+			train_dataset.dataset,
+			batch_size=data_args.per_device_train_batch_size,
+			collate_fn=data_preprocessing.pad_batch
+		),
+		validation=DataLoader(
+			validation_dataset.dataset,
+			batch_size=data_args.per_device_validation_batch_size,
+			collate_fn=data_preprocessing.pad_batch
+		),
+	)
 	
 	if trial is None:
 		metrics = data_args.results_container_fns.get('train', lambda: [])()
@@ -228,275 +232,277 @@ def finetune_model(
 		best_dev_loss = float('inf')
 		best_epoch = 0
 		
-		for callback in model_callbacks.get('pre_training', []):
-			callback(epoch=None, batch=None)
+		with record_function('run_model_callbacks_pre_training') if data_args.do_profile else nullcontext():
+			for callback in model_callbacks.get('pre_training', []):
+				callback(epoch=None, batch=None)
 		
 		for epoch in epochs:
-			for callback in model_callbacks.get('begin_epoch', []):
-				callback(epoch=epoch, batch=None)
-			
-			dataloader = dict(
-				train=DataLoader(
-					train_dataset.dataset,
-					batch_size=data_args.per_device_train_batch_size,
-					collate_fn=data_preprocessing.pad_batch
-				),
-				validation=DataLoader(
-					validation_dataset.dataset,
-					batch_size=data_args.per_device_validation_batch_size,
-					collate_fn=data_preprocessing.pad_batch
-				),
-			)
+			with record_function('run_model_callbacks_begin_epoch') if data_args.do_profile else nullcontext():
+				for callback in model_callbacks.get('begin_epoch', []):
+					callback(epoch=epoch, batch=None)
 			
 			# pass through the training set
 			n_observed_examples = 0
 			epoch_train_losses = []
 			each_train_losses = {}
 			
-			for i, inputs in enumerate(dataloader['train']):
-				for callback in model_callbacks.get('pre_train_batch', []):
-					callback(epoch=epoch, batch=i)
-				
-				n_examples_in_batch = inputs['input_ids'].shape[0]
-				
-				# use this as a unique input identifier
-				input_nums = list(range(n_observed_examples, n_observed_examples + n_examples_in_batch))
-				n_observed_examples += n_examples_in_batch
-				
-				input_texts = train_dataset.texts[(n_observed_examples - n_examples_in_batch):n_observed_examples]
-				input_labels = train_dataset.labels[(n_observed_examples - n_examples_in_batch):n_observed_examples]
-				batch_metadata = train_dataset.metadata[(n_observed_examples - n_examples_in_batch):n_observed_examples]
-				
-				if data_args.data_preprocessing_fn_strategy.get('train') == 'per_batch':
-					inputs = data_args.data_preprocessing_fn.get('train', data_preprocessing.identity)(
-						inputs=inputs,
-						model=model,
-						tokenizer=tokenizer,
-						**data_args.data_preprocessing_fn_kwargs.get('train', {}),
-					)
+			with record_function('run_train_epoch') if data_args.do_profile else nullcontext():
+				for i, inputs in enumerate(dataloader['train']):
+					with record_function('run_model_callbacks_pre_train_batch') if data_args.do_profile else nullcontext():
+						for callback in model_callbacks.get('pre_train_batch', []):
+							callback(epoch=epoch, batch=i)
 					
-					if data_args.data_preprocessing_fn.get('train') in data_preprocessing.UPDATE_LABELS_FNS:
-						# update the labels if needed. This is for span denoising objectives.
-						input_labels = [tokenizer.decode(label[label != -100]) for label in input_labels]
+					with record_function('setup_train_batch_metadata') if data_args.do_profile else nullcontext():
+						n_examples_in_batch = inputs['input_ids'].shape[0]
+						
+						# use this as a unique input identifier
+						input_nums = list(range(n_observed_examples, n_observed_examples + n_examples_in_batch))
+						n_observed_examples += n_examples_in_batch
+						
+						input_texts = train_dataset.texts[(n_observed_examples - n_examples_in_batch):n_observed_examples]
+						input_labels = train_dataset.labels[(n_observed_examples - n_examples_in_batch):n_observed_examples]
+						batch_metadata = train_dataset.metadata[(n_observed_examples - n_examples_in_batch):n_observed_examples]
 					
-					if 'expanded_length' in inputs:
-						input_nums, input_texts, input_labels, batch_metadata = data_preprocessing._expand_rows(
-							input_nums,
-							input_texts,
-							input_labels,
-							batch_metadata,
-							expanded_lengths=inputs['expanded_length'],
-						)
-						del inputs['expanded_length']
-				
-				inputs = {k: v.to(model.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
-				
-				# for gpt-bert. this is recorded in the results so we know what
-				# mode the model was using for the batch whose results we're recording
-				if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
-					model_mode = 'decoder' if model.config.is_decoder else 'encoder'
-				
-				model.train()
-				optimizer.zero_grad(set_to_none=True) # this is supposed to be faster than .zero_grad()
-				# don't want to run the loop here if we're not actually debugging
-				if logger.level == logging.DEBUG:
-					logger.debug(f'{epoch=}, batch={i}')
-					for k, v in inputs.items():
-						logger.debug(f'{k}.device={v.device}')
-					
-					for name, parameter in model.named_parameters():
-						logger.debug(f'{name}.device={parameter.device}')
-				
-				outputs = model(**inputs)
-				
-				loss = compute_loss(
-					outputs=outputs,
-					labels=inputs['labels'],
-					losses_to_compute=losses.get('train', [loss_classes.OutputsDefaultLoss()]),
-					loss_reduction_fn=data_args.loss_reduction_fns.get('train', torch.sum),
-				)
-				loss /= data_args.gradient_accumulation_steps
-				loss.backward()
-				
-				for callback in model_callbacks.get('pre_train_step', []):
-					callback(epoch=epoch, batch=i)
-				
-				if (
-					(i + 1) % data_args.gradient_accumulation_steps == 0 or
-					(i + 1) == len(dataloader['train'])
-				):
-					optimizer.step()
-				
-				model.eval()
-				
-				if trial is None:
-					addl_kwargs = dict(
-						dataset_name=re.sub(
-							r'\.(txt|json)\.gz$',
-							'',
-							os.path.split(data_args.train_file)[-1]
-						),
-						seed=data_args.seed,
-					)
-					
-					# add individual losses to kwargs here.
-					for k in outputs.losses:
-						addl_kwargs[k] = outputs.losses[k].item()
-					
-					if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
-						addl_kwargs.update(dict(model_mode=model_mode))
-					
-					for fn in data_args.evaluation_fns.get('train', []):
-						data_args.evaluation_fns_collate_fns.get('train', list.extend)(
-							metrics,
-							fn(
+					if data_args.data_preprocessing_fn_strategy.get('train') == 'per_batch':
+						with record_function('data_preprocessing_per_train_batch') if data_args.do_profile else nullcontext():
+							inputs = data_args.data_preprocessing_fn.get('train', data_preprocessing.identity)(
+								inputs=inputs,
 								model=model,
 								tokenizer=tokenizer,
-								inputs=inputs,
-								input_texts=input_texts,
-								input_labels=input_labels,
-								input_nums=input_nums,
-								batch_outputs=outputs,
-								batch_metadata=batch_metadata,
-								epoch=epoch,
-								batch_number=i,
-								dataset_type='train',
-								loss=loss.item(),
-								**addl_kwargs,
-								**data_args.evaluation_fns_kwargs.get('train', {}).get(fn.__name__, {})
+								**data_args.data_preprocessing_fn_kwargs.get('train', {}),
 							)
+							
+							if data_args.data_preprocessing_fn.get('train') in data_preprocessing.UPDATE_LABELS_FNS:
+								# update the labels if needed. This is for span denoising objectives.
+								input_labels = [tokenizer.decode(label[label != -100]) for label in input_labels]
+							
+							if 'expanded_length' in inputs:
+								input_nums, input_texts, input_labels, batch_metadata = data_preprocessing._expand_rows(
+									input_nums,
+									input_texts,
+									input_labels,
+									batch_metadata,
+									expanded_lengths=inputs['expanded_length'],
+								)
+								del inputs['expanded_length']
+					
+					with record_function('place_inputs_on_model_device_train') if data_args.do_profile else nullcontext():
+						inputs = {k: v.to(model.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
+					
+					# for gpt-bert. this is recorded in the results so we know what
+					# mode the model was using for the batch whose results we're recording
+					if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
+						model_mode = 'decoder' if model.config.is_decoder else 'encoder'
+					
+					with record_function('run_train_step') if data_args.do_profile else nullcontext():
+						model.train()
+						optimizer.zero_grad(set_to_none=True) # this is supposed to be faster than .zero_grad()
+						# don't want to run the loop here if we're not actually debugging
+						if logger.level == logging.DEBUG:
+							logger.debug(f'{epoch=}, batch={i}')
+							for k, v in inputs.items():
+								logger.debug(f'{k}.device={v.device}')
+							
+							for name, parameter in model.named_parameters():
+								logger.debug(f'{name}.device={parameter.device}')
+						
+						outputs = model(**inputs)
+						
+						loss = compute_loss(
+							outputs=outputs,
+							labels=inputs['labels'],
+							losses_to_compute=losses.get('train', [loss_classes.OutputsDefaultLoss()]),
+							loss_reduction_fn=data_args.loss_reduction_fns.get('train', torch.sum),
 						)
-				
-				epoch_train_losses.append(outputs.loss.item())
-				for k in outputs.losses:
-					each_train_losses[k] = each_train_losses.get(k, [])
-					each_train_losses[k].append(outputs.losses[k].item())
-				
-				for callback in model_callbacks.get('post_train_batch', []):
-					callback(epoch=epoch, batch=i)
+						loss /= data_args.gradient_accumulation_steps
+						loss.backward()
+						
+						with record_function('run_model_callbacks_pre_train_step') if data_args.do_profile else nullcontext():
+							for callback in model_callbacks.get('pre_train_step', []):
+								callback(epoch=epoch, batch=i)
+						
+						if (
+							(i + 1) % data_args.gradient_accumulation_steps == 0 or
+							(i + 1) == len(dataloader['train'])
+						):
+							optimizer.step()
+					
+					with record_function('record_train_batch_metrics') if data_args.do_profile else nullcontext():
+						model.eval()
+						
+						if trial is None:
+							addl_kwargs = dict(
+								dataset_name=re.sub(
+									r'\.(txt|json)\.gz$',
+									'',
+									os.path.split(data_args.train_file)[-1]
+								),
+								seed=data_args.seed,
+							)
+							
+							# add individual losses to kwargs for metrics here
+							for k in outputs.losses:
+								addl_kwargs[k] = outputs.losses[k].item()
+							
+							if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
+								addl_kwargs.update(dict(model_mode=model_mode))
+							
+							for fn in data_args.evaluation_fns.get('train', []):
+								with record_function(f'record_train_batch_metrics_{fn.__name__}') if data_args.do_profile else nullcontext():
+									data_args.evaluation_fns_collate_fns.get('train', list.extend)(
+										metrics,
+										fn(
+											model=model,
+											tokenizer=tokenizer,
+											inputs=inputs,
+											input_texts=input_texts,
+											input_labels=input_labels,
+											input_nums=input_nums,
+											batch_outputs=outputs,
+											batch_metadata=batch_metadata,
+											epoch=epoch,
+											batch_number=i,
+											dataset_type='train',
+											loss=loss.item(),
+											**addl_kwargs,
+											**data_args.evaluation_fns_kwargs.get('train', {}).get(fn.__name__, {})
+										)
+									)
+					
+					epoch_train_losses.append(outputs.loss.item())
+					for k in outputs.losses:
+						each_train_losses[k] = each_train_losses.get(k, [])
+						each_train_losses[k].append(outputs.losses[k].item())
+					
+					with record_function('run_model_callbacks_post_train_batch') if data_args.do_profile else nullcontext():
+						for callback in model_callbacks.get('post_train_batch', []):
+							callback(epoch=epoch, batch=i)
 			
-			for callback in model_callbacks.get('pre_validation', {}):
-				callback(epoch=epoch, batch=i)
+			with record_function('run_model_callbacks_pre_validation') if data_args.do_profile else nullcontext():
+				for callback in model_callbacks.get('pre_validation', {}):
+					callback(epoch=epoch, batch=i)
 			
 			# pass through the validation set
 			n_observed_examples = 0
 			epoch_validation_losses = []
 			each_validation_losses = {}
-			for i, inputs in enumerate(dataloader['validation']):
-				for callback in model_callbacks.get('pre_validation_batch', {}):
-					callback(epoch=epoch, batch=i)
-				
-				n_examples_in_batch = inputs['input_ids'].shape[0]
-				
-				# use this as a unique input identifier
-				input_nums = list(range(n_observed_examples, n_observed_examples + n_examples_in_batch))
-				n_observed_examples += n_examples_in_batch
-				
-				input_texts = validation_dataset.texts[(n_observed_examples - n_examples_in_batch):n_observed_examples]
-				input_labels = validation_dataset.labels[(n_observed_examples - n_examples_in_batch):n_observed_examples]
-				batch_metadata = validation_dataset.metadata[(n_observed_examples - n_examples_in_batch):n_observed_examples]
-				
-				if data_args.data_preprocessing_fn_strategy.get('validation') == 'per_batch':
-					inputs = data_args.data_preprocessing_fn.get('validation', data_preprocessing.identity)(
-						inputs=inputs,
-						model=model,
-						tokenizer=tokenizer,
-						**data_args.data_preprocessing_fn_kwargs.get('validation', {}),
-					)
+			
+			with record_function('run_val_epoch') if data_args.do_profile else nullcontext():
+				for i, inputs in enumerate(dataloader['validation']):
+					with record_function('run_model_callbacks_pre_validation_batch') if data_args.do_profile else nullcontext():
+						for callback in model_callbacks.get('pre_validation_batch', {}):
+							callback(epoch=epoch, batch=i)
 					
-					if data_args.data_preprocessing_fn.get('validation') in data_preprocessing.UPDATE_LABELS_FNS:
-						# update the labels if needed. This is for span denoising objectives.
-						input_labels = [tokenizer.decode(label[label != -100]) for label in input_labels]
+					with record_function('setup_val_batch_metadata') if data_args.do_profile else nullcontext():
+						n_examples_in_batch = inputs['input_ids'].shape[0]
+						
+						# use this as a unique input identifier
+						input_nums = list(range(n_observed_examples, n_observed_examples + n_examples_in_batch))
+						n_observed_examples += n_examples_in_batch
+						
+						input_texts = validation_dataset.texts[(n_observed_examples - n_examples_in_batch):n_observed_examples]
+						input_labels = validation_dataset.labels[(n_observed_examples - n_examples_in_batch):n_observed_examples]
+						batch_metadata = validation_dataset.metadata[(n_observed_examples - n_examples_in_batch):n_observed_examples]
 					
-					if 'expanded_length' in inputs:
-						input_nums, input_texts, input_labels, batch_metadata = data_preprocessing._expand_rows(
-							input_nums,
-							input_texts,
-							input_labels,
-							batch_metadata,
-							expanded_lengths=inputs['expanded_length'],
-						)
-						del inputs['expanded_length']
-				
-				inputs = {k: v.to(model.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
-				
-				# for gpt-bert. this is recorded in the results so we know what
-				# mode the model was using for the batch whose results we're recording
-				if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
-					model_mode = 'decoder' if model.config.is_decoder else 'encoder'
-				
-				with torch.no_grad():
-					outputs = model(**inputs)
-				
-				dev_loss = compute_loss(
-					outputs=outputs,
-					labels=inputs['labels'],
-					losses_to_compute=losses.get('validation', [loss_classes.OutputsDefaultLoss()]),
-					loss_reduction_fn=data_args.loss_reduction_fns.get('validation', torch.sum),
-				)
-				
-				if trial is None:
-					addl_kwargs = dict(
-						dataset_name=re.sub(
-							r'\.(txt|json)\.gz$', '', os.path.split(data_args.validation_file)[-1]
-						),
-						seed=data_args.seed,
-					)
-					
-					# add individual losses to kwargs here.
-					for k in outputs.losses:
-						addl_kwargs[k] = outputs.losses[k].item()
-					
-					if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
-						addl_kwargs.update(dict(model_mode=model_mode))
-					
-					for fn in data_args.evaluation_fns.get('validation', []):
-						data_args.evaluation_fns_collate_fns.get('validation', list.extend)(
-							metrics,
-							fn(
+					if data_args.data_preprocessing_fn_strategy.get('validation') == 'per_batch':
+						with record_function('data_preprocessing_per_val_batch') if data_args.do_profile else nullcontext():
+							inputs = data_args.data_preprocessing_fn.get('validation', data_preprocessing.identity)(
+								inputs=inputs,
 								model=model,
 								tokenizer=tokenizer,
-								inputs=inputs,
-								input_texts=input_texts,
-								input_labels=input_labels,
-								input_nums=input_nums,
-								batch_outputs=outputs,
-								batch_metadata=batch_metadata,
-								epoch=epoch,
-								batch_number=i,
-								dataset_type='validation',
-								loss=dev_loss.item(),
-								**addl_kwargs,
-								**data_args.evaluation_fns_kwargs.get('validation', {}).get(fn.__name__, {})
+								**data_args.data_preprocessing_fn_kwargs.get('validation', {}),
 							)
+							
+							if data_args.data_preprocessing_fn.get('validation') in data_preprocessing.UPDATE_LABELS_FNS:
+								# update the labels if needed. This is for span denoising objectives.
+								input_labels = [tokenizer.decode(label[label != -100]) for label in input_labels]
+							
+							if 'expanded_length' in inputs:
+								input_nums, input_texts, input_labels, batch_metadata = data_preprocessing._expand_rows(
+									input_nums,
+									input_texts,
+									input_labels,
+									batch_metadata,
+									expanded_lengths=inputs['expanded_length'],
+								)
+								del inputs['expanded_length']
+					
+					with record_function('place_inputs_on_model_device_val') if data_args.do_profile else nullcontext():
+						inputs = {k: v.to(model.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
+					
+					# for gpt-bert. this is recorded in the results so we know what
+					# mode the model was using for the batch whose results we're recording
+					if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
+						model_mode = 'decoder' if model.config.is_decoder else 'encoder'
+					
+					with record_function('run_val_batch') if data_args.do_profile else nullcontext():
+						with torch.no_grad():
+							outputs = model(**inputs)
+						
+						dev_loss = compute_loss(
+							outputs=outputs,
+							labels=inputs['labels'],
+							losses_to_compute=losses.get('validation', [loss_classes.OutputsDefaultLoss()]),
+							loss_reduction_fn=data_args.loss_reduction_fns.get('validation', torch.sum),
 						)
-				
-				epoch_validation_losses.append(dev_loss.item())
-				for k in outputs.losses:
-					each_validation_losses[k] = each_validation_losses.get(k, [])
-					each_validation_losses[k].append(outputs.losses[k].item())
-				
-				for callback in model_callbacks.get('post_validation_batch', []):
-					callback(epoch=epoch, batch=i)
+					
+					if trial is None:
+						addl_kwargs = dict(
+							dataset_name=re.sub(
+								r'\.(txt|json)\.gz$', '', os.path.split(data_args.validation_file)[-1]
+							),
+							seed=data_args.seed,
+						)
+						
+						# add individual losses to kwargs passed to metrics here
+						for k in outputs.losses:
+							addl_kwargs[k] = outputs.losses[k].item()
+						
+						if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
+							addl_kwargs.update(dict(model_mode=model_mode))
+						
+						for fn in data_args.evaluation_fns.get('validation', []):
+							with record_function(f'record_val_batch_metrics_{fn.__name__}') if data_args.do_profile else nullcontext():
+								data_args.evaluation_fns_collate_fns.get('validation', list.extend)(
+									metrics,
+									fn(
+										model=model,
+										tokenizer=tokenizer,
+										inputs=inputs,
+										input_texts=input_texts,
+										input_labels=input_labels,
+										input_nums=input_nums,
+										batch_outputs=outputs,
+										batch_metadata=batch_metadata,
+										epoch=epoch,
+										batch_number=i,
+										dataset_type='validation',
+										loss=dev_loss.item(),
+										**addl_kwargs,
+										**data_args.evaluation_fns_kwargs.get('validation', {}).get(fn.__name__, {})
+									)
+								)
+					
+					epoch_validation_losses.append(dev_loss.item())
+					for k in outputs.losses:
+						each_validation_losses[k] = each_validation_losses.get(k, [])
+						each_validation_losses[k].append(outputs.losses[k].item())
+					
+					with record_function('run_model_callbacks_post_validation_batch') if data_args.do_profile else nullcontext():
+						for callback in model_callbacks.get('post_validation_batch', []):
+							callback(epoch=epoch, batch=i)
 			
 			# patience implementation
 			if np.mean(epoch_validation_losses) < best_dev_loss - data_args.delta:
 				best_dev_loss = np.mean(epoch_validation_losses)
 				patience_counter = 0
 				best_epoch = epoch + 1
-				
-				if not data_args.move_tmp_state_dict_to_cpu:
-					best_model_state_dict = deepcopy(model.state_dict())
-				
-				# economize here and move this to CPU temporarily
-				# save the original devices so everything goes back to how
-				# device_map had it if we're doing this
-				if data_args.move_tmp_state_dict_to_cpu:
-					# this doesn't appear to be needed; it seems PyTorch handles this already
-					# state_dict_devices = {k: v.device for k, v in model.state_dict().items()}
-					
-					# we use deepcopy here just in case the model is already on the CPU
-					best_model_state_dict = {k: deepcopy(v.cpu()) for k, v in model.state_dict().items()}
+				with record_function('store_best_model_state_dict') if data_args.do_profile else nullcontext():
+					if data_args.move_tmp_state_dict_to_cpu:
+						# we use deepcopy here just in case the model is already on the CPU
+						best_model_state_dict = {k: deepcopy(v.cpu()) for k, v in model.state_dict().items()}
+					else:
+						best_model_state_dict = deepcopy(model.state_dict())
 			else:
 				patience_counter += 1
 				patience_counter = min(data_args.patience, patience_counter)
@@ -511,8 +517,9 @@ def finetune_model(
 			
 			epochs.set_postfix(**postfix)
 			
-			for callback in model_callbacks.get('end_epoch', []):
-				callback(epoch=epoch, batch=None)
+			with record_function('run_model_callbacks_end_epoch') if data_args.do_profile else nullcontext():
+				for callback in model_callbacks.get('end_epoch', []):
+					callback(epoch=epoch, batch=None)
 			
 			# for trial pruning
 			if trial is not None:
@@ -527,8 +534,9 @@ def finetune_model(
 				)
 				break
 	
-	for callback in model_callbacks.get('post_training', []):
-		callback(epoch=None, batch=None)
+	with record_function('run_model_callbacks_post_training') if data_args.do_profile else nullcontext():
+		for callback in model_callbacks.get('post_training', []):
+			callback(epoch=None, batch=None)
 	
 	if trial is None:
 		if data_args.test_output_file_prefix is None:
@@ -543,42 +551,36 @@ def finetune_model(
 			
 			filename = filename.format(basename=basename, i=i)
 			
-			fn(
-				results=metrics, data_args=data_args, model=model,
-				model_name=re.sub('["\']', '', model.config.name_or_path),
-				filename=filename,
-				**{
-					k: v for k, v in data_args.save_results_fns_kwargs.get('train', {}).get(fn.__name__, {}).items()
-					if k != 'filename'
-				}
-			)
+			with record_function('save_train_results') if data_args.do_profile else nullcontext():
+				fn(
+					results=metrics, data_args=data_args, model=model,
+					model_name=re.sub('["\']', '', model.config.name_or_path),
+					filename=filename,
+					**{
+						k: v for k, v in data_args.save_results_fns_kwargs.get('train', {}).get(fn.__name__, {}).items()
+						if k != 'filename'
+					}
+				)
 		
 		if data_args.save_best_model_state_to_disk:
-			logger.info(f'Saving model state with lowest dev loss (epoch={best_epoch}) to disk')
-			model.save_pretrained(
-				save_directory=os.path.join(data_args.output_dir, 'model'), 
-				state_dict=best_model_state_dict,
-			)
-			
-			# save the tokenizer, too, in case we've modified it. Even if not, it's better than
-			# guessing what the right tokenizer is.
-			tokenizer.save_pretrained(
-				save_directory=os.path.join(data_args.output_dir, 'tokenizer'),
-			)
+			with record_function('save_best_model_state_to_disk') if data_args.do_profile else nullcontext():
+				logger.info(f'Saving model state with lowest dev loss (epoch={best_epoch}) to disk')
+				model.save_pretrained(
+					save_directory=os.path.join(data_args.output_dir, 'model'), 
+					state_dict=best_model_state_dict,
+				)
+				
+				# save the tokenizer, too, in case we've modified it. Even if not, it's better than
+				# guessing what the right tokenizer is.
+				tokenizer.save_pretrained(
+					save_directory=os.path.join(data_args.output_dir, 'tokenizer'),
+				)
 		
 		# do this so that the model is in its best performing state
 		# if we go on to use it later in the script
-		logger.info('Loading model state with lowest dev loss')
-		model.load_state_dict(best_model_state_dict)
-		
-		# NOTE: the following doesn't seem to be necessary. loading the state
-		# dict already moves tensors to the correct device, it seems.
-		# load this to the model on CPU and then move it to the original
-		# devices one at a time if that's what we're doing
-		# if data_args.move_tmp_state_dict_to_cpu:
-		# 	state_dict = model.state_dict()
-		# 	for k, v in state_dict.items():
-		# 		state_dict[k] = state_dict[k].to(state_dict_devices[k])
+		with record_function('load_best_model_state') if data_args.do_profile else nullcontext():
+			logger.info('Loading model state with lowest dev loss')
+			model.load_state_dict(best_model_state_dict)
 	
 	# send back the lowest dev loss for optuna
 	return best_dev_loss
@@ -622,20 +624,21 @@ def extract_surprisals(
 	if data_args.save_tmp_test_files:
 		os.makedirs(data_args.output_dir, exist_ok=True)
 	
-	model_callbacks = {}
-	for when_to_run_callbacks in ('pre_test_batch', 'post_test_batch'):
-		model_callbacks[when_to_run_callbacks] = model_args.model_callbacks.get(when_to_run_callbacks, [])
-		if model_callbacks[when_to_run_callbacks] and not isinstance(model_callbacks[when_to_run_callbacks], list):
-			model_callbacks[when_to_run_callbacks] = [model_args.model_callbacks[when_to_run_callbacks]]
-		
-		if model_callbacks[when_to_run_callbacks]:
-			model_callbacks[when_to_run_callbacks] = [
-				callback(
-					model=model, tokenizer=tokenizer,
-					**model_args.model_callbacks_kwargs.get(when_to_run_callbacks, {}).get(callback.__name__, {})
-				)
-				for callback in model_callbacks[when_to_run_callbacks]
-			]
+	with record_function('setup_model_callbacks_eval') if data_args.do_profile else nullcontext():
+		model_callbacks = {}
+		for when_to_run_callbacks in ('pre_test_batch', 'post_test_batch'):
+			model_callbacks[when_to_run_callbacks] = model_args.model_callbacks.get(when_to_run_callbacks, [])
+			if model_callbacks[when_to_run_callbacks] and not isinstance(model_callbacks[when_to_run_callbacks], list):
+				model_callbacks[when_to_run_callbacks] = [model_args.model_callbacks[when_to_run_callbacks]]
+			
+			if model_callbacks[when_to_run_callbacks]:
+				model_callbacks[when_to_run_callbacks] = [
+					callback(
+						model=model, tokenizer=tokenizer,
+						**model_args.model_callbacks_kwargs.get(when_to_run_callbacks, {}).get(callback.__name__, {})
+					)
+					for callback in model_callbacks[when_to_run_callbacks]
+				]
 	
 	for dataset_type in data_args.evaluation_fns:
 		if not isinstance(data_args.evaluation_fns[dataset_type], list):
@@ -645,55 +648,60 @@ def extract_surprisals(
 	metrics = data_args.results_container_fns.get('test', lambda: [])()
 	
 	for i, inputs in tqdm(enumerate(dataloader), total=len(dataloader)):
-		for callback in model_callbacks.get('pre_test_batch', []):
-			callback(epoch=None, batch=i)
+		with record_function('run_model_callbacks_pre_test_batch') if data_args.do_profile else nullcontext():
+			for callback in model_callbacks.get('pre_test_batch', []):
+				callback(epoch=None, batch=i)
 		
-		n_examples_in_batch = inputs['input_ids'].shape[0]
+		with record_function('setup_test_batch_metadata') if data_args.do_profile else nullcontext():
+			n_examples_in_batch = inputs['input_ids'].shape[0]
+			
+			# use this as a unique input identifier
+			input_nums = list(range(n_observed_examples, n_observed_examples + n_examples_in_batch))
+			n_observed_examples += n_examples_in_batch
 		
-		# use this as a unique input identifier
-		input_nums = list(range(n_observed_examples, n_observed_examples + n_examples_in_batch))
-		n_observed_examples += n_examples_in_batch
-		
-		if data_args.save_tmp_test_files:
-			filename = data_args.save_tmp_test_files_filename.format(basename=basename, i=i)
-			if os.path.isfile(os.path.join(data_args.output_dir, filename)):
-				data_args.evaluation_fns_collate_fns.get('test', list.extend)(
-					metrics,
-					data_args.load_tmp_test_files_fn(
-						data_args=data_args,
-						filename=filename
-					)
-				)
-				
-				continue
-		
-		input_texts = dataset.texts[(n_observed_examples - n_examples_in_batch):n_observed_examples]
-		input_labels = dataset.labels[(n_observed_examples - n_examples_in_batch):n_observed_examples]
-		batch_metadata = dataset.metadata[(n_observed_examples - n_examples_in_batch):n_observed_examples]
+			if data_args.save_tmp_test_files:
+				filename = data_args.save_tmp_test_files_filename.format(basename=basename, i=i)
+				if os.path.isfile(os.path.join(data_args.output_dir, filename)):
+					with record_function('load_tmp_test_file') if data_args.do_profile else nullcontext():
+						data_args.evaluation_fns_collate_fns.get('test', list.extend)(
+							metrics,
+							data_args.load_tmp_test_files_fn(
+								data_args=data_args,
+								filename=filename
+							)
+						)
+					
+					continue
+			
+			input_texts = dataset.texts[(n_observed_examples - n_examples_in_batch):n_observed_examples]
+			input_labels = dataset.labels[(n_observed_examples - n_examples_in_batch):n_observed_examples]
+			batch_metadata = dataset.metadata[(n_observed_examples - n_examples_in_batch):n_observed_examples]
 		
 		if data_args.data_preprocessing_fn_strategy.get('test') == 'per_batch':
-			inputs = data_args.data_preprocessing_fn.get('test', data_preprocessing.identity)(
-				inputs=inputs,
-				model=model,
-				tokenizer=tokenizer,
-				**data_args.data_preprocessing_fn_kwargs.get('test', {}),
-			)
-			
-			if data_args.data_preprocessing_fn.get('test') in data_preprocessing.UPDATE_LABELS_FNS:
-				# update the labels if needed. This is for span denoising objectives.
-				input_labels = [tokenizer.decode(label[label != -100]) for label in input_labels]
-			
-			if 'expanded_length' in inputs:
-				input_nums, input_texts, input_labels, batch_metadata = data_preprocessing._expand_rows(
-					input_nums,
-					input_texts,
-					input_labels,
-					batch_metadata,
-					expanded_lengths=inputs['expanded_length'],
+			with record_function('data_preprocessing_per_test_batch') if data_args.do_profile else nullcontext():
+				inputs = data_args.data_preprocessing_fn.get('test', data_preprocessing.identity)(
+					inputs=inputs,
+					model=model,
+					tokenizer=tokenizer,
+					**data_args.data_preprocessing_fn_kwargs.get('test', {}),
 				)
-				del inputs['expanded_length']
+				
+				if data_args.data_preprocessing_fn.get('test') in data_preprocessing.UPDATE_LABELS_FNS:
+					# update the labels if needed. This is for span denoising objectives.
+					input_labels = [tokenizer.decode(label[label != -100]) for label in input_labels]
+				
+				if 'expanded_length' in inputs:
+					input_nums, input_texts, input_labels, batch_metadata = data_preprocessing._expand_rows(
+						input_nums,
+						input_texts,
+						input_labels,
+						batch_metadata,
+						expanded_lengths=inputs['expanded_length'],
+					)
+					del inputs['expanded_length']
 		
-		inputs = {k: v.to(model.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
+		with record_function('place_inputs_on_model_device_test') if data_args.do_profile else nullcontext():
+			inputs = {k: v.to(model.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
 		
 		if get_model_task(model_name_or_path=model.name_or_path) == 'LM+MLM':
 			model_mode = 'decoder' if model.config.is_decoder else 'encoder'
@@ -701,27 +709,32 @@ def extract_surprisals(
 		else:
 			addl_kwargs = {}
 		
-		with torch.no_grad():
-			batch_outputs = model(**inputs)
+		with record_function('run_test_batch') if data_args.do_profile else nullcontext():
+			with torch.no_grad():
+				batch_outputs = model(**inputs)
 		
 		for fn in data_args.evaluation_fns.get('test', []):
-			results = fn(
-				model=model,
-				tokenizer=tokenizer,
-				inputs=inputs,
-				input_texts=input_texts,
-				input_labels=input_labels,
-				input_nums=input_nums,
-				batch_outputs=batch_outputs,
-				batch_metadata=batch_metadata,
-				dataset_type='test',
-				**addl_kwargs,
-				**additional_metadata,
-				**data_args.evaluation_fns_kwargs.get('test', {}).get(fn.__name__, {}),
-			)
+			with record_function(f'record_test_batch_metrics_{fn.__name__}') if data_args.do_profile else nullcontext():
+				results = fn(
+					model=model,
+					tokenizer=tokenizer,
+					inputs=inputs,
+					input_texts=input_texts,
+					input_labels=input_labels,
+					input_nums=input_nums,
+					batch_outputs=batch_outputs,
+					batch_metadata=batch_metadata,
+					dataset_type='test',
+					**addl_kwargs,
+					**additional_metadata,
+					**data_args.evaluation_fns_kwargs.get('test', {}).get(fn.__name__, {}),
+				)
 			
-			# TODO: this needs to be customizable
-			if data_args.save_tmp_test_files:
+			data_args.evaluation_fns_collate_fns.get('test', list.extend)(metrics, results)
+		
+		# TODO: this needs to be customizable
+		if data_args.save_tmp_test_files:
+			with record_function('save_tmp_test_files') if data_args.do_profile else nullcontext():
 				filename = data_args.save_tmp_test_files_filename.format(basename=basename, i=i)
 				data_args.save_tmp_test_files_fn(
 					results=results,
@@ -730,11 +743,10 @@ def extract_surprisals(
 					model_name=model.name_or_path,
 					filename = filename,
 				)
-			
-			data_args.evaluation_fns_collate_fns.get('test', list.extend)(metrics, results)
 		
-		for callback in model_callbacks.get('post_test_batch', []):
-			callback(epoch=None, batch=i)
+		with record_function('run_model_callbacks_post_test_batch') if data_args.do_profile else nullcontext():
+			for callback in model_callbacks.get('post_test_batch', []):
+				callback(epoch=None, batch=i)
 	
 	if data_args.save_tmp_test_files:
 		for file in glob('tmpbatch*.json.gz'):
@@ -764,47 +776,50 @@ def finetune_lm(
 	logger.info(f'Model parameters: {model_args}')
 	logger.info(f'Data parameters: {data_args}')
 	
-	tokenizer, model = load_tokenizer_and_model(model_args)
+	with record_function('load_tokenizer_and_model') if data_args.do_profile else nullcontext():
+		tokenizer, model = load_tokenizer_and_model(model_args)
 	
 	# if we don't provide a train file, this lets us just evaluate the model
 	if data_args.train_file:
-		train_dataset = Dataset(
-			file=data_args.train_file,
-			model=model,
-			tokenizer=tokenizer,
-			split_name='train',
-			max_samples=data_args.max_train_samples,
-			max_length=data_args.max_length,
-			preprocessing_num_workers=data_args.preprocessing_num_workers,
-			overwrite_cache=data_args.overwrite_cache,
-			data_preprocessing_fn=data_args.data_preprocessing_fn.get('train', data_preprocessing.identity),
-			data_preprocessing_fn_kwargs=data_args.data_preprocessing_fn_kwargs.get('train', {}),
-			data_preprocessing_fn_strategy=data_args.data_preprocessing_fn_strategy.get('train', 'once'),
-		)
+		with record_function('load_train_datasets') if data_args.do_profile else nullcontext():
+			train_dataset = Dataset(
+				file=data_args.train_file,
+				model=model,
+				tokenizer=tokenizer,
+				split_name='train',
+				max_samples=data_args.max_train_samples,
+				max_length=data_args.max_length,
+				preprocessing_num_workers=data_args.preprocessing_num_workers,
+				overwrite_cache=data_args.overwrite_cache,
+				data_preprocessing_fn=data_args.data_preprocessing_fn.get('train', data_preprocessing.identity),
+				data_preprocessing_fn_kwargs=data_args.data_preprocessing_fn_kwargs.get('train', {}),
+				data_preprocessing_fn_strategy=data_args.data_preprocessing_fn_strategy.get('train', 'once'),
+			)
+			
+			validation_dataset = Dataset(
+				file=data_args.validation_file,
+				model=model,
+				tokenizer=tokenizer,
+				split_name='validation',
+				max_samples=data_args.max_validation_samples,
+				max_length=data_args.max_length,
+				preprocessing_num_workers=data_args.preprocessing_num_workers,
+				overwrite_cache=data_args.overwrite_cache,
+				data_preprocessing_fn=data_args.data_preprocessing_fn.get('validation', data_preprocessing.identity),
+				data_preprocessing_fn_kwargs=data_args.data_preprocessing_fn_kwargs.get('validation', {}),
+				data_preprocessing_fn_strategy=data_args.data_preprocessing_fn_strategy.get('validation', 'once'),
+			)
 		
-		validation_dataset = Dataset(
-			file=data_args.validation_file,
-			model=model,
-			tokenizer=tokenizer,
-			split_name='validation',
-			max_samples=data_args.max_validation_samples,
-			max_length=data_args.max_length,
-			preprocessing_num_workers=data_args.preprocessing_num_workers,
-			overwrite_cache=data_args.overwrite_cache,
-			data_preprocessing_fn=data_args.data_preprocessing_fn.get('validation', data_preprocessing.identity),
-			data_preprocessing_fn_kwargs=data_args.data_preprocessing_fn_kwargs.get('validation', {}),
-			data_preprocessing_fn_strategy=data_args.data_preprocessing_fn_strategy.get('validation', 'once'),
-		)
-		
-		best_dev_loss = finetune_model(
-			model=model,
-			tokenizer=tokenizer,
-			train_dataset=train_dataset,
-			validation_dataset=validation_dataset,
-			model_args=model_args,
-			data_args=data_args,
-			trial=trial,
-		)
+		with record_function('finetune_model') if data_args.do_profile else nullcontext():
+			best_dev_loss = finetune_model(
+				model=model,
+				tokenizer=tokenizer,
+				train_dataset=train_dataset,
+				validation_dataset=validation_dataset,
+				model_args=model_args,
+				data_args=data_args,
+				trial=trial,
+			)
 	
 	# only run the test if we're not optimizing, since we shouldn't optimize
 	# on the test datasets anyway
@@ -814,60 +829,66 @@ def finetune_lm(
 		if isinstance(data_args.test_file, str):
 			data_args.test_file = [data_args.test_file]
 		
-		model_callbacks = {}
-		for when_to_run_callbacks in model_args.model_callbacks:
-			model_callbacks[when_to_run_callbacks] = model_args.model_callbacks[when_to_run_callbacks]
-			if model_callbacks[when_to_run_callbacks] and not isinstance(model_callbacks[when_to_run_callbacks], list):
-				model_callbacks[when_to_run_callbacks] = [model_args.model_callbacks[when_to_run_callbacks]]
-			
-			if model_callbacks[when_to_run_callbacks]:
-				model_callbacks[when_to_run_callbacks] = [
-					callback(
-						model=model, tokenizer=tokenizer,
-						**model_args.model_callbacks_kwargs.get(when_to_run_callbacks, {}).get(callback.__name__, {})
-					)
-					for callback in model_callbacks[when_to_run_callbacks]
-				]
+		with record_function('setup_model_callbacks_test') if data_args.do_profile else nullcontext():
+			model_callbacks = {}
+			for when_to_run_callbacks in model_args.model_callbacks:
+				model_callbacks[when_to_run_callbacks] = model_args.model_callbacks[when_to_run_callbacks]
+				if model_callbacks[when_to_run_callbacks] and not isinstance(model_callbacks[when_to_run_callbacks], list):
+					model_callbacks[when_to_run_callbacks] = [model_args.model_callbacks[when_to_run_callbacks]]
+				
+				if model_callbacks[when_to_run_callbacks]:
+					model_callbacks[when_to_run_callbacks] = [
+						callback(
+							model=model, tokenizer=tokenizer,
+							**model_args.model_callbacks_kwargs.get(when_to_run_callbacks, {}).get(callback.__name__, {})
+						)
+						for callback in model_callbacks[when_to_run_callbacks]
+					]
 		
-		for callback in model_callbacks.get('pre_test', []):
-			callback(epoch=None, batch=None)
+		with record_function('run_model_callbacks_pre_test') if data_args.do_profile else nullcontext():
+			for callback in model_callbacks.get('pre_test', []):
+				callback(epoch=None, batch=None)
 		
 		test_results = data_args.results_container_fns.get('test', lambda: [])()
 		logger.info('Beginning testing...')
 		for test_file in data_args.test_file:
-			for callback in model_callbacks.get('pre_test_dataset', []):
-				callback(epoch=None, batch=None)
+			with record_function('run_model_callbacks_pre_test_dataset') if data_args.do_profile else nullcontext():
+				for callback in model_callbacks.get('pre_test_dataset', []):
+					callback(epoch=None, batch=None)
 			
-			test_dataset = Dataset(
-				file=test_file,
-				model=model,
-				tokenizer=tokenizer,
-				split_name='test',
-				max_samples=data_args.max_test_samples,
-				max_length=data_args.max_length,
-				preprocessing_num_workers=data_args.preprocessing_num_workers,
-				overwrite_cache=data_args.overwrite_cache,
-				data_preprocessing_fn=data_args.data_preprocessing_fn.get('test', data_preprocessing.identity),
-				data_preprocessing_fn_kwargs=data_args.data_preprocessing_fn_kwargs.get('test', {}),
-				data_preprocessing_fn_strategy=data_args.data_preprocessing_fn_strategy.get('test', 'once'),
-			)
-			
-			data_args.evaluation_fns_collate_fns.get('test', list.extend)(
-				test_results,
-				extract_surprisals(
+			with record_function(f'load_test_dataset_{test_file}') if data_args.do_profile else nullcontext():
+				test_dataset = Dataset(
+					file=test_file,
 					model=model,
 					tokenizer=tokenizer,
-					dataset=test_dataset,
-					model_args=model_args,
-					data_args=data_args,
-					**dict(
-						dataset_name=re.sub(r'\.(txt|json)\.gz$', '', os.path.split(test_file)[-1])
+					split_name='test',
+					max_samples=data_args.max_test_samples,
+					max_length=data_args.max_length,
+					preprocessing_num_workers=data_args.preprocessing_num_workers,
+					overwrite_cache=data_args.overwrite_cache,
+					data_preprocessing_fn=data_args.data_preprocessing_fn.get('test', data_preprocessing.identity),
+					data_preprocessing_fn_kwargs=data_args.data_preprocessing_fn_kwargs.get('test', {}),
+					data_preprocessing_fn_strategy=data_args.data_preprocessing_fn_strategy.get('test', 'once'),
+				)
+			
+			with record_function(f'run_test_{test_file}') if data_args.do_profile else nullcontext():
+				data_args.evaluation_fns_collate_fns.get('test', list.extend)(
+					test_results,
+					extract_surprisals(
+						model=model,
+						tokenizer=tokenizer,
+						dataset=test_dataset,
+						model_args=model_args,
+						data_args=data_args,
+						**dict(
+							dataset_name=re.sub(r'\.(txt|json)\.gz$', '', os.path.split(test_file)[-1])
+						)
 					)
 				)
-			)
 			
-			for callback in model_callbacks.get('post_test_dataset', []):
-				callback(epoch=None, batch=None)
+			with record_function('run_model_callbacks_post_test_dataset') if data_args.do_profile else nullcontext():
+				for callback in model_callbacks.get('post_test_dataset', []):
+					callback(epoch=None, batch=None)
 		
 		if data_args.test_output_file_prefix is None:
 			basename = re.sub(r'[\\/]', '-', model.name_or_path)
@@ -881,18 +902,43 @@ def finetune_lm(
 			
 			filename = filename.format(basename=basename, i=i)
 			
-			fn(
-				results=test_results, data_args=data_args, model=model,
-				filename=filename,
-				**{
-					k: v for k, v in data_args.save_results_fns_kwargs.get('test', {}).get(fn.__name__, {}).items()
-					if k != 'filename'
-				}
-			)
+			with record_function(f'save_test_results_{fn.__name__}') if data_args.do_profile else nullcontext():
+				fn(
+					results=test_results, data_args=data_args, model=model,
+					filename=filename,
+					**{
+						k: v for k, v in data_args.save_results_fns_kwargs.get('test', {}).get(fn.__name__, {}).items()
+						if k != 'filename'
+					}
+				)
 	
 	logger.info('All tasks complete.')
 	if data_args.train_file:
 		return best_dev_loss
+
+def profile_finetune_lm(
+	model_args: ModelArguments, 
+	data_args: DataTrainingArguments, 
+	optim_args: OptimizationArguments,
+) -> tuple[torch.profiler.Profiler,float]:
+	'''
+	Wraps finetune lm in a pytorch profiler for resource usage testing.
+	'''
+	logger.info('Running profiler. This may result in additional overhead.')
+	with profile(**data_args.profile_kwargs) as prof:
+		result = finetune_lm(model_args=model_args, data_args=data_args, optim_args=optim_args)
+	
+	logger.info('Saving profiler results...')
+	if not 'path' in data_args.export_chrome_trace_kwargs:
+		data_args.export_chrome_trace_kwargs['path'] = f'{data_args.output_dir}/profile_trace.json.gz'
+	
+	prof.export_chrome_trace(**data_args.export_chrome_trace_kwargs)
+	breakpoint()
+	with open(f'{data_args.output_dir}/profile_table.txt', 'wt') as out_file:
+		out_file.write(prof.key_averages(**data_args.key_averages_kwargs).table(**data_args.table_kwargs))
+	
+	logger.info('Profiler study complete.')
+	return prof, result
 
 def optimize_finetune_lm(
 	model_args: ModelArguments, 
@@ -1020,7 +1066,9 @@ if __name__ == '__main__':
 	model_args, data_args, optim_args = parse_args_into_dataclasses(
 		ModelArguments, DataTrainingArguments, OptimizationArguments
 	)
-	if not optim_args.do_optimize:
-		_ = finetune_lm(model_args=model_args, data_args=data_args, optim_args=optim_args)
-	else:
+	if optim_args.do_optimize:
 		_ = optimize_finetune_lm(model_args=model_args, data_args=data_args, optim_args=optim_args)
+	elif data_args.do_profile:
+		_ = profile_finetune_lm(model_args=model_args, data_args=data_args, optim_args=optim_args)
+	else:
+		_ = finetune_lm(model_args=model_args, data_args=data_args, optim_args=optim_args)
