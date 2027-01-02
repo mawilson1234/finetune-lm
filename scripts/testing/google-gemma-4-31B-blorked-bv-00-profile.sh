@@ -2,7 +2,7 @@
 
 #SBATCH --job-name=google-gemma-4-31B-blorked-bv-00-profile
 #SBATCH --output=joblogs/%x_%j.txt
-#SBATCH --mem=400G
+#SBATCH --mem=500G
 #SBATCH --partition=gpu_b200
 #SBATCH --gpus=3
 #SBATCH --ntasks=1
